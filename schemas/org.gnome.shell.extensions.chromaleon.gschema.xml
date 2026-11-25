@@ -11,7 +11,7 @@
             >The custom color applied to GNOME Shell and GTK elements.</description>
     </key>
     <key name="tint-color" type="s">
-      <default>'#785ef0'</default>
+      <default>''</default>
       <summary>Tint Color</summary>
       <description
             >The base color used to tint windows and GNOME Shell surfaces.</description>

@@ -487,7 +487,11 @@ export class WallpaperPage extends Adw.PreferencesPage {
       return this._interfaceSettings.get_string("accent-color");
     }
     const cfg = this._getTargetConfig(target);
-    return this._settings.get_string(cfg.colorKey);
+    const val = this._settings.get_string(cfg.colorKey);
+    if (val || target !== "tint") return val;
+    const fallback = this._getActiveColor("accent");
+    const lower = fallback?.trim().toLowerCase() ?? "";
+    return GNOME_COLOR_HEX[lower] ?? fallback;
   }
 
   _setActiveColor(value, target = this._activeTarget) {
@@ -1271,7 +1275,7 @@ export class WallpaperPage extends Adw.PreferencesPage {
     });
 
     this._manualColorBtn.connect("clicked", () => {
-      const currentHex = this._settings.get_string(cfg.colorKey);
+      const currentHex = this._getActiveColor();
       const initialRgba = new Gdk.RGBA();
       if (!initialRgba.parse(currentHex || "#3584e4")) {
         initialRgba.parse("#3584e4");
