@@ -461,6 +461,10 @@ export class WallpaperPage extends Adw.PreferencesPage {
     }
   }
 
+  _isGnomeColorsTarget(target = this._activeTarget) {
+    return target === "accent" && this._settings.get_boolean("gnome-colors");
+  }
+
   _getTargetConfig(target = this._activeTarget) {
     if (target === "tint") {
       return {
@@ -468,7 +472,6 @@ export class WallpaperPage extends Adw.PreferencesPage {
         customFlagKey: "custom-tint-color",
         cacheKey: "persistentTintColor",
         legacyCacheKey: null,
-        syncInterfaceAccent: false,
       };
     }
     return {
@@ -476,25 +479,24 @@ export class WallpaperPage extends Adw.PreferencesPage {
       customFlagKey: "custom-color",
       cacheKey: "persistentAccentColor",
       legacyCacheKey: "persistentColor",
-      syncInterfaceAccent: true,
     };
   }
 
   _getActiveColor(target = this._activeTarget) {
-    const cfg = this._getTargetConfig(target);
-    if (this._settings.get_boolean("gnome-colors") && cfg.syncInterfaceAccent) {
+    if (this._isGnomeColorsTarget(target)) {
       return this._interfaceSettings.get_string("accent-color");
     }
+    const cfg = this._getTargetConfig(target);
     return this._settings.get_string(cfg.colorKey);
   }
 
   _setActiveColor(value, target = this._activeTarget) {
-    const cfg = this._getTargetConfig(target);
-    if (this._settings.get_boolean("gnome-colors") && cfg.syncInterfaceAccent) {
+    if (this._isGnomeColorsTarget(target)) {
       this._interfaceSettings.set_string("accent-color", value);
-    } else {
-      this._settings.set_string(cfg.colorKey, value);
+      return;
     }
+    const cfg = this._getTargetConfig(target);
+    this._settings.set_string(cfg.colorKey, value);
   }
 
   _resolveDotCssColor(value, isGnomeColor) {
@@ -509,14 +511,13 @@ export class WallpaperPage extends Adw.PreferencesPage {
   }
 
   _updateTargetDots() {
-    const isGnomeColor = this._settings.get_boolean("gnome-colors");
     const accentCss = this._resolveDotCssColor(
       this._getActiveColor("accent"),
-      isGnomeColor,
+      this._isGnomeColorsTarget("accent"),
     );
     const tintCss = this._resolveDotCssColor(
       this._getActiveColor("tint"),
-      isGnomeColor,
+      false,
     );
 
     this._accentDotProvider.load_from_string(
@@ -528,7 +529,7 @@ export class WallpaperPage extends Adw.PreferencesPage {
   }
 
   _applyTheme() {
-    const isGnomeColor = this._settings.get_boolean("gnome-colors");
+    const isGnomeColor = this._isGnomeColorsTarget();
     const activeColor = this._getActiveColor();
     const activeLower = activeColor ? activeColor.toLowerCase() : "";
 
@@ -1084,7 +1085,7 @@ export class WallpaperPage extends Adw.PreferencesPage {
   }
 
   async _getColorsList(uri, cancellable = null) {
-    if (this._settings.get_boolean("gnome-colors")) {
+    if (this._isGnomeColorsTarget()) {
       return GNOME_COLORS;
     }
 
@@ -1127,7 +1128,7 @@ export class WallpaperPage extends Adw.PreferencesPage {
     }
 
     let colors = [];
-    const isGnomeColor = this._settings.get_boolean("gnome-colors");
+    const isGnomeColor = this._isGnomeColorsTarget();
     let cached = null;
 
     if (isGnomeColor) {

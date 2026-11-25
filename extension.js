@@ -140,25 +140,17 @@ export default class ChromaLeon extends Extension {
       () =>
         this._runOperation(async (cancellable) => {
           this._settings.set_boolean("custom-color", false);
-          this._settings.set_boolean("custom-tint-color", false);
           if (this._settings.get_boolean("gnome-colors")) {
             const nativeAccent =
               this._interfaceSettings.get_string("accent-color");
             if (nativeAccent) {
               this._setColorKey("accent-color", nativeAccent);
             }
-            const currentTint = this._settings.get_string("tint-color");
-            if (
-              !currentTint ||
-              !Object.hasOwn(
-                ThemeUtils.GNOME_ACCENTS_HEX,
-                currentTint.toLowerCase(),
-              )
-            ) {
-              this._setColorKey("tint-color", nativeAccent || "blue");
-            }
           } else {
-            await this._applyWallpaperColorsInternal(null, cancellable);
+            await this._applyWallpaperColorsInternal(null, cancellable, {
+              applyAccent: true,
+              applyTint: false,
+            });
           }
           throwIfCancelled(cancellable);
           await this._updateShellStyles(cancellable);
@@ -446,20 +438,22 @@ export default class ChromaLeon extends Extension {
     return true;
   }
 
-  async _applyWallpaperColorsInternal(color = null, cancellable = null) {
+  async _applyWallpaperColorsInternal(
+    color = null,
+    cancellable = null,
+    { applyAccent = true, applyTint = true } = {},
+  ) {
     throwIfCancelled(cancellable);
 
-    if (this._settings.get_boolean("gnome-colors")) {
-      return { accentChanged: false, tintChanged: false };
-    }
-
+    const gnomeColors = this._settings.get_boolean("gnome-colors");
     const persistentChoices = this._settings.get_boolean("persistent-choices");
-    const shouldUpdateAccent = !(
-      this._settings.get_boolean("custom-color") && !persistentChoices
-    );
-    const shouldUpdateTint = !(
-      this._settings.get_boolean("custom-tint-color") && !persistentChoices
-    );
+    const shouldUpdateAccent =
+      applyAccent &&
+      !gnomeColors &&
+      !(this._settings.get_boolean("custom-color") && !persistentChoices);
+    const shouldUpdateTint =
+      applyTint &&
+      !(this._settings.get_boolean("custom-tint-color") && !persistentChoices);
 
     if (!shouldUpdateAccent && !shouldUpdateTint) {
       return { accentChanged: false, tintChanged: false };
