@@ -409,9 +409,7 @@ export async function updateGtkStylesheet(
       parentDir.make_directory_with_parents(null);
     }
 
-    const accentBlock = gnomeColors
-      ? ""
-      : `@define-color accent_bg_color ${accentHex};\n@define-color accent_color mix(${accentHex},${isDark ? "white,0.4" : "black,0.17"});\n`;
+    const accentBlock = `@define-color accent_bg_color ${accentHex};\n@define-color accent_color mix(${accentHex},${isDark ? "white,0.4" : "black,0.17"});\n`;
 
     let tintBlock = "";
     if (tinted && tintGTK3) {

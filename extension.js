@@ -600,11 +600,14 @@ export default class ChromaLeon extends Extension {
   async _updateShellStyles(cancellable) {
     throwIfCancelled(cancellable);
 
-    const accentColor = this._settings.get_string("accent-color");
-    const tintColor = this._settings.get_string("tint-color");
+    const gnomeColors = this._settings.get_boolean("gnome-colors");
+    const accentColor = gnomeColors
+      ? (this._interfaceSettings?.get_string("accent-color") ||
+        this._settings.get_string("accent-color"))
+      : this._settings.get_string("accent-color");
+    const tintColor = this._settings.get_string("tint-color") || accentColor;
     const darker = this._settings.get_boolean("darker");
     const tintShell = this._settings.get_boolean("tint-shell");
-    const gnomeColors = this._settings.get_boolean("gnome-colors");
     const tintPanel = this._settings.get_boolean("tint-panel");
     const tintStrength = this._settings.get_int("tinting-strength");
     const fullLight = this._settings.get_boolean("full-light");
@@ -679,14 +682,17 @@ export default class ChromaLeon extends Extension {
   async _updateAppStyles(cancellable) {
     throwIfCancelled(cancellable);
 
-    const accentColor = this._settings.get_string("accent-color");
-    const tintColor = this._settings.get_string("tint-color");
+    const gnomeColors = this._settings.get_boolean("gnome-colors");
+    const accentColor = gnomeColors
+      ? (this._interfaceSettings?.get_string("accent-color") ||
+        this._settings.get_string("accent-color"))
+      : this._settings.get_string("accent-color");
+    const tintColor = this._settings.get_string("tint-color") || accentColor;
     const gtk3 = this._settings.get_boolean("tint-gtk3");
     const darker = this._settings.get_boolean("darker");
     const isDark =
       this._interfaceSettings.get_string("color-scheme") === "prefer-dark";
     const tintApps = this._settings.get_boolean("tint-apps");
-    const gnomeColors = this._settings.get_boolean("gnome-colors");
     const tintStrength = this._settings.get_int("tinting-strength");
 
     await ThemeUtils.updateGtkStylesheet(
