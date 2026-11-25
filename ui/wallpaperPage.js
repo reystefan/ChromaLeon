@@ -39,6 +39,30 @@ import {
 import { throwIfCancelled, isCancelledError } from "../utils/cancellation.js";
 import { getColorCache, writeColorCacheFile } from "../utils/cacheUtils.js";
 
+const GNOME_COLORS = [
+  "blue",
+  "teal",
+  "green",
+  "yellow",
+  "orange",
+  "red",
+  "pink",
+  "purple",
+  "slate",
+];
+
+const GNOME_COLOR_HEX = {
+  blue: "#3584e4",
+  teal: "#2190a4",
+  green: "#3a944a",
+  yellow: "#c88800",
+  orange: "#ed5b00",
+  red: "#e62d42",
+  pink: "#d56199",
+  purple: "#9141ac",
+  slate: "#6f8396",
+};
+
 const thumbnailFactory = GnomeDesktop.DesktopThumbnailFactory.new(
   GnomeDesktop.DesktopThumbnailSize.LARGE,
 );
@@ -97,10 +121,15 @@ export class WallpaperPage extends Adw.PreferencesPage {
     this._interfaceSettings = interfaceSettings;
 
     this._manualColor = false;
+    this._activeTarget = "accent";
+    this._displayedColors = [];
     this._lastWallpaperUri = null;
     this._cancellable = null;
     this._opChain = Promise.resolve();
     this._bgUpdateTimeoutId = null;
+    this._manualBtnProvider = new Gtk.CssProvider();
+    this._accentDotProvider = new Gtk.CssProvider();
+    this._tintDotProvider = new Gtk.CssProvider();
 
     this._buildUI();
     this._setupSignals();
@@ -143,6 +172,54 @@ export class WallpaperPage extends Adw.PreferencesPage {
     this._previewPicture.add_css_class("wallpaper-preview");
     this._previewContainer.append(this._previewPicture);
 
+    this._targetRow = new Adw.PreferencesRow({
+      activatable: false,
+      focusable: false,
+    });
+
+    this._targetGroup = new Adw.ToggleGroup({
+      homogeneous: true,
+      hexpand: true,
+      margin_top: 8,
+      margin_bottom: 4,
+      margin_start: 12,
+      margin_end: 12,
+    });
+
+    const createTargetToggle = (name, labelText, dotProvider) => {
+      const box = new Gtk.Box({
+        orientation: Gtk.Orientation.HORIZONTAL,
+        spacing: 6,
+        halign: Gtk.Align.CENTER,
+      });
+      const dot = new Gtk.Box({
+        valign: Gtk.Align.CENTER,
+      });
+      dot.add_css_class("color-target-dot");
+      dot
+        .get_style_context()
+        .add_provider(dotProvider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+
+      const label = new Gtk.Label({ label: labelText });
+      box.append(dot);
+      box.append(label);
+
+      return new Adw.Toggle({
+        name,
+        child: box,
+      });
+    };
+
+    this._targetGroup.add(
+      createTargetToggle("accent", _("Accent"), this._accentDotProvider),
+    );
+    this._targetGroup.add(
+      createTargetToggle("tint", _("Window Tint"), this._tintDotProvider),
+    );
+    this._targetGroup.set_active_name("accent");
+    this._targetRow.set_child(this._targetGroup);
+    this._syncTargetVisibility();
+
     this._colorsRow = new Adw.ActionRow();
 
     this._mainColorBox = new Adw.WrapBox({
@@ -181,6 +258,7 @@ export class WallpaperPage extends Adw.PreferencesPage {
     this._moreColors.add_row(colorRowWrapper);
     this._colorsRow.set_child(this._mainColorBox);
 
+    wallpaperGroup.add(this._targetRow);
     wallpaperGroup.add(this._colorsRow);
     wallpaperGroup.add(this._moreColors);
 
@@ -259,6 +337,50 @@ export class WallpaperPage extends Adw.PreferencesPage {
   }
 
   _setupSignals() {
+    this._targetChangedId = this._targetGroup.connect(
+      "notify::active-name",
+      () => {
+        const nextTarget = this._targetGroup.get_active_name() || "accent";
+        if (nextTarget === this._activeTarget) return;
+        this._activeTarget = nextTarget;
+        this._runOperation(async (cancellable) => {
+          await this._renderColorUI(this._lastWallpaperUri, cancellable);
+        });
+      },
+    );
+
+    const handleTintToggleVisibility = () => {
+      const prevTarget = this._activeTarget;
+      this._syncTargetVisibility();
+      if (this._activeTarget !== prevTarget) {
+        this._runOperation(async (cancellable) => {
+          await this._renderColorUI(this._lastWallpaperUri, cancellable);
+        });
+      }
+    };
+
+    this._tintShellId = this._settings.connect(
+      "changed::tint-shell",
+      handleTintToggleVisibility,
+    );
+    this._tintAppsId = this._settings.connect(
+      "changed::tint-apps",
+      handleTintToggleVisibility,
+    );
+
+    this._accentColorId = this._settings.connect("changed::accent-color", () => {
+      this._applyTheme();
+    });
+    this._tintColorId = this._settings.connect("changed::tint-color", () => {
+      this._applyTheme();
+    });
+    this._ifaceAccentId = this._interfaceSettings.connect(
+      "changed::accent-color",
+      () => {
+        this._applyTheme();
+      },
+    );
+
     this._settingsId = this._settings.connect("changed::gnome-colors", () => {
       this._runOperation(async (cancellable) => {
         await this._updateWallpaperUI(cancellable);
@@ -297,6 +419,14 @@ export class WallpaperPage extends Adw.PreferencesPage {
   }
 
   _onDestroy() {
+    if (this._targetChangedId)
+      this._targetGroup?.disconnect(this._targetChangedId);
+    if (this._tintShellId) this._settings.disconnect(this._tintShellId);
+    if (this._tintAppsId) this._settings.disconnect(this._tintAppsId);
+    if (this._accentColorId) this._settings.disconnect(this._accentColorId);
+    if (this._tintColorId) this._settings.disconnect(this._tintColorId);
+    if (this._ifaceAccentId)
+      this._interfaceSettings.disconnect(this._ifaceAccentId);
     if (this._settingsId) this._settings.disconnect(this._settingsId);
     if (this._persistentChoicesId)
       this._settings.disconnect(this._persistentChoicesId);
@@ -315,21 +445,123 @@ export class WallpaperPage extends Adw.PreferencesPage {
     this._opChain = Promise.resolve();
   }
 
+  _isTintEnabled() {
+    return (
+      this._settings.get_boolean("tint-shell") ||
+      this._settings.get_boolean("tint-apps")
+    );
+  }
+
+  _syncTargetVisibility() {
+    const visible = this._isTintEnabled();
+    this._targetRow.set_visible(visible);
+    if (!visible && this._activeTarget === "tint") {
+      this._activeTarget = "accent";
+      this._targetGroup.set_active_name("accent");
+    }
+  }
+
+  _getTargetConfig(target = this._activeTarget) {
+    if (target === "tint") {
+      return {
+        colorKey: "tint-color",
+        customFlagKey: "custom-tint-color",
+        cacheKey: "persistentTintColor",
+        legacyCacheKey: null,
+        syncInterfaceAccent: false,
+      };
+    }
+    return {
+      colorKey: "accent-color",
+      customFlagKey: "custom-color",
+      cacheKey: "persistentAccentColor",
+      legacyCacheKey: "persistentColor",
+      syncInterfaceAccent: true,
+    };
+  }
+
+  _getActiveColor(target = this._activeTarget) {
+    const cfg = this._getTargetConfig(target);
+    if (this._settings.get_boolean("gnome-colors") && cfg.syncInterfaceAccent) {
+      return this._interfaceSettings.get_string("accent-color");
+    }
+    return this._settings.get_string(cfg.colorKey);
+  }
+
+  _setActiveColor(value, target = this._activeTarget) {
+    const cfg = this._getTargetConfig(target);
+    if (this._settings.get_boolean("gnome-colors") && cfg.syncInterfaceAccent) {
+      this._interfaceSettings.set_string("accent-color", value);
+    } else {
+      this._settings.set_string(cfg.colorKey, value);
+    }
+  }
+
+  _resolveDotCssColor(value, isGnomeColor) {
+    const lower = value?.trim().toLowerCase() ?? "";
+    if (isGnomeColor) {
+      if (GNOME_COLORS.includes(lower)) return `var(--accent-${lower})`;
+      if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(lower)) return lower;
+      return "var(--accent-blue)";
+    }
+    if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(lower)) return lower;
+    return GNOME_COLOR_HEX[lower] ?? "#785ef0";
+  }
+
+  _updateTargetDots() {
+    const isGnomeColor = this._settings.get_boolean("gnome-colors");
+    const accentCss = this._resolveDotCssColor(
+      this._getActiveColor("accent"),
+      isGnomeColor,
+    );
+    const tintCss = this._resolveDotCssColor(
+      this._getActiveColor("tint"),
+      isGnomeColor,
+    );
+
+    this._accentDotProvider.load_from_string(
+      `.color-target-dot { background-color: ${accentCss}; }`,
+    );
+    this._tintDotProvider.load_from_string(
+      `.color-target-dot { background-color: ${tintCss}; }`,
+    );
+  }
+
   _applyTheme() {
-    const hex = this._settings.get_string("accent-color");
-    const rgba = new Gdk.RGBA();
-    rgba.parse(hex);
+    const isGnomeColor = this._settings.get_boolean("gnome-colors");
+    const activeColor = this._getActiveColor();
+    const activeLower = activeColor ? activeColor.toLowerCase() : "";
+
+    if (isGnomeColor) {
+      this._manualColor = false;
+    } else if (this._displayedColors.length > 0) {
+      this._manualColor = !this._displayedColors.some(
+        (c) => c.toLowerCase() === activeLower,
+      );
+    }
 
     if (this._manualColorBtn) {
-      if (this._manualColor) {
+      if (this._manualColor && activeColor) {
         this._manualColorBtn.add_css_class("active");
+        this._manualBtnProvider.load_from_string(
+          `button.custom-color-btn.active,
+           button.custom-color-btn.active:active,
+           button.custom-color-btn.active:focus:active {
+             background: ${activeColor};
+             outline: 3px solid alpha(shade(${activeColor}, 1.3), 0.6);
+             outline-offset: -3px;
+           }`,
+        );
       } else {
         this._manualColorBtn.remove_css_class("active");
+        this._manualBtnProvider.load_from_string("");
       }
     }
 
+    this._updateTargetDots();
+
     if (this._wallpaperButtons) {
-      this._wallpaperButtons.forEach((item) => item.updateStyle(hex));
+      this._wallpaperButtons.forEach((item) => item.updateStyle());
     }
   }
 
@@ -852,20 +1084,8 @@ export class WallpaperPage extends Adw.PreferencesPage {
   }
 
   async _getColorsList(uri, cancellable = null) {
-    const colorsGnome = [
-      "blue",
-      "teal",
-      "green",
-      "yellow",
-      "orange",
-      "red",
-      "pink",
-      "purple",
-      "slate",
-    ];
-
     if (this._settings.get_boolean("gnome-colors")) {
-      return colorsGnome;
+      return GNOME_COLORS;
     }
 
     try {
@@ -949,6 +1169,7 @@ export class WallpaperPage extends Adw.PreferencesPage {
 
     const wallpaperChanged = this._lastWallpaperUri !== uri;
     this._lastWallpaperUri = uri;
+    this._displayedColors = colors;
 
     this._colorsRow.set_subtitle("");
     this._wallpaperButtons = [];
@@ -956,50 +1177,53 @@ export class WallpaperPage extends Adw.PreferencesPage {
     const maxMainColors = isGnomeColor ? colors.length : 8;
     this._moreColors.set_visible(colors.length > maxMainColors);
 
-    let currentColor = isGnomeColor
-      ? this._interfaceSettings.get_string("accent-color")
-      : this._settings.get_string("accent-color");
+    const cfg = this._getTargetConfig();
+    let currentColor = this._getActiveColor();
 
     if (!isGnomeColor) {
       const isPersistentChoice =
         this._settings.get_boolean("persistent-choices");
+      const cachedPersistent =
+        cached?.[cfg.cacheKey] ??
+        (cfg.legacyCacheKey ? cached?.[cfg.legacyCacheKey] : null);
 
       if (wallpaperChanged) {
-        if (isPersistentChoice && cached?.persistentColor) {
-          currentColor = cached.persistentColor;
+        if (isPersistentChoice && cachedPersistent) {
+          currentColor = cachedPersistent;
         } else {
           currentColor = colors[0];
 
-          if (!isPersistentChoice && cached?.persistentColor && uri) {
-            await writeColorCacheFile(
-              uri,
-              { persistentColor: null },
-              cancellable,
-            );
-            cached.persistentColor = null;
+          if (!isPersistentChoice && cachedPersistent && uri) {
+            const clearPayload = { [cfg.cacheKey]: null };
+            if (cfg.legacyCacheKey) clearPayload[cfg.legacyCacheKey] = null;
+            await writeColorCacheFile(uri, clearPayload, cancellable);
+            if (cached) {
+              cached[cfg.cacheKey] = null;
+              if (cfg.legacyCacheKey) cached[cfg.legacyCacheKey] = null;
+            }
           }
         }
 
-        if (this._settings.get_string("accent-color") !== currentColor) {
-          this._settings.set_string("accent-color", currentColor);
+        if (this._settings.get_string(cfg.colorKey) !== currentColor) {
+          this._settings.set_string(cfg.colorKey, currentColor);
         }
       } else {
         if (isPersistentChoice && uri && currentColor) {
-          if (cached?.persistentColor !== currentColor) {
+          if (cached?.[cfg.cacheKey] !== currentColor) {
             await writeColorCacheFile(
               uri,
-              { persistentColor: currentColor },
+              { [cfg.cacheKey]: currentColor },
               cancellable,
             );
-            if (cached) cached.persistentColor = currentColor;
+            if (cached) cached[cfg.cacheKey] = currentColor;
           }
-        } else if (!isPersistentChoice && cached?.persistentColor && uri) {
+        } else if (!isPersistentChoice && cached?.[cfg.cacheKey] && uri) {
           await writeColorCacheFile(
             uri,
-            { persistentColor: null },
+            { [cfg.cacheKey]: null },
             cancellable,
           );
-          if (cached) cached.persistentColor = null;
+          if (cached) cached[cfg.cacheKey] = null;
         }
       }
 
@@ -1010,7 +1234,7 @@ export class WallpaperPage extends Adw.PreferencesPage {
       const currentLower = currentColor ? currentColor.toLowerCase() : "";
       if (!colors.some((c) => c.toLowerCase() === currentLower)) {
         currentColor = colors[0];
-        this._interfaceSettings.set_string("accent-color", currentColor);
+        this._setActiveColor(currentColor);
       }
     }
 
@@ -1027,6 +1251,12 @@ export class WallpaperPage extends Adw.PreferencesPage {
     });
 
     this._manualColorBtn.add_css_class("custom-color-btn");
+    this._manualColorBtn
+      .get_style_context()
+      .add_provider(
+        this._manualBtnProvider,
+        Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+      );
 
     if (this._manualColor) {
       this._manualColorBtn.add_css_class("active");
@@ -1040,9 +1270,11 @@ export class WallpaperPage extends Adw.PreferencesPage {
     });
 
     this._manualColorBtn.connect("clicked", () => {
-      const currentHex = this._settings.get_string("accent-color");
+      const currentHex = this._settings.get_string(cfg.colorKey);
       const initialRgba = new Gdk.RGBA();
-      initialRgba.parse(currentHex || "#3584e4");
+      if (!initialRgba.parse(currentHex || "#3584e4")) {
+        initialRgba.parse("#3584e4");
+      }
 
       colorDialog.choose_rgba(
         this.get_root(),
@@ -1061,15 +1293,15 @@ export class WallpaperPage extends Adw.PreferencesPage {
           const hex = `#${toHex(rgba.red)}${toHex(rgba.green)}${toHex(rgba.blue)}`;
           this._runOperation(async (cancellable) => {
             this._manualColor = true;
-            this._settings.set_string("accent-color", hex);
-            this._settings.set_boolean("custom-color", true);
+            this._settings.set_string(cfg.colorKey, hex);
+            this._settings.set_boolean(cfg.customFlagKey, true);
             const isPersistentChoice =
               this._settings.get_boolean("persistent-choices");
 
             if (uri) {
               await writeColorCacheFile(
                 uri,
-                { persistentColor: isPersistentChoice ? hex : null },
+                { [cfg.cacheKey]: isPersistentChoice ? hex : null },
                 cancellable,
               );
             }
@@ -1091,15 +1323,11 @@ export class WallpaperPage extends Adw.PreferencesPage {
       const updateButtonStyle = () => {
         let color = isGnomeColor ? `var(--accent-${hexColor})` : hexColor;
 
-        const activeHex = this._settings
-          .get_string("accent-color")
-          ?.toLowerCase();
+        const activeHex = this._getActiveColor()?.toLowerCase();
         const itemHex = hexColor.toLowerCase();
 
         const isActive = isGnomeColor
-          ? this._interfaceSettings
-              .get_string("accent-color")
-              ?.toLowerCase() === itemHex
+          ? activeHex === itemHex
           : !this._manualColor && activeHex === itemHex;
 
         let cssString = isActive
@@ -1157,24 +1385,19 @@ export class WallpaperPage extends Adw.PreferencesPage {
       btn.connect("clicked", () => {
         this._runOperation(async (cancellable) => {
           this._manualColor = false;
-          this._settings.set_boolean("custom-color", true);
+          this._settings.set_boolean(cfg.customFlagKey, true);
           const isPersistentChoice =
             this._settings.get_boolean("persistent-choices");
 
-          if (uri) {
+          if (uri && !isGnomeColor) {
             await writeColorCacheFile(
               uri,
-              { persistentColor: isPersistentChoice ? hexColor : null },
+              { [cfg.cacheKey]: isPersistentChoice ? hexColor : null },
               cancellable,
             );
           }
 
-          if (isGnomeColor) {
-            this._interfaceSettings.set_string("accent-color", hexColor);
-          } else {
-            this._settings.set_string("accent-color", hexColor);
-          }
-
+          this._setActiveColor(hexColor);
           this._applyTheme();
         });
       });
