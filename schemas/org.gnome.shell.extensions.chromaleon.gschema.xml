@@ -16,6 +16,12 @@
       <description
             >The base color used to tint windows and GNOME Shell surfaces.</description>
     </key>
+    <key name="auto-dominant-tint" type="b">
+      <default>false</default>
+      <summary>Automatic Dominant Tint</summary>
+      <description
+            >Automatically use the dominant wallpaper color for window and shell tinting while keeping the most vibrant color for the accent.</description>
+    </key>
     <key name="gnome-colors" type="b">
       <default>false</default>
       <summary>Gnome Colors</summary>

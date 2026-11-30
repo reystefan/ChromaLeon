@@ -24,35 +24,46 @@ import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import GdkPixbuf from "gi://GdkPixbuf";
 
-export function calculateVibrantColor(uri) {
+export function calculateWallpaperColors(uri) {
   return new Promise((resolve) => {
     if (!uri || !uri.startsWith("file://")) {
       resolve(null);
       return;
     }
 
-    let file = Gio.File.new_for_uri(uri);
+    const file = Gio.File.new_for_uri(uri);
 
     file.read_async(GLib.PRIORITY_DEFAULT, null, (source_object, res) => {
-      let stream = source_object.read_finish(res);
+      try {
+        const stream = source_object.read_finish(res);
 
-      GdkPixbuf.Pixbuf.new_from_stream_at_scale_async(
-        stream,
-        64,
-        64,
-        true,
-        null,
-        (obj, asyncRes) => {
-          let pixbuf = GdkPixbuf.Pixbuf.new_from_stream_finish(asyncRes);
-
-          stream.close_async(GLib.PRIORITY_DEFAULT, null, () => {});
-
-          let color = _processPixbuf(pixbuf);
-          resolve(color);
-        },
-      );
+        GdkPixbuf.Pixbuf.new_from_stream_at_scale_async(
+          stream,
+          64,
+          64,
+          true,
+          null,
+          (obj, asyncRes) => {
+            try {
+              const pixbuf = GdkPixbuf.Pixbuf.new_from_stream_finish(asyncRes);
+              stream.close_async(GLib.PRIORITY_DEFAULT, null, () => {});
+              resolve(_processPixbufColors(pixbuf));
+            } catch (_e) {
+              stream.close_async(GLib.PRIORITY_DEFAULT, null, () => {});
+              resolve(null);
+            }
+          },
+        );
+      } catch (_e) {
+        resolve(null);
+      }
     });
   });
+}
+
+export async function calculateVibrantColor(uri) {
+  const colors = await calculateWallpaperColors(uri);
+  return colors?.vibrant ?? null;
 }
 
 export function _getRelativeLuminance(r, g, b) {
@@ -120,7 +131,7 @@ export function _adjustContrast(color) {
   return true;
 }
 
-function _processPixbuf(pixbuf) {
+export function _processPixbufColors(pixbuf) {
   let pixels = pixbuf.get_pixels();
   let rowstride = pixbuf.get_rowstride();
   let channels = pixbuf.get_n_channels();
@@ -202,9 +213,34 @@ function _processPixbuf(pixbuf) {
     chosen = dominant;
   }
 
-  _adjustContrast(chosen);
+  const vibrantCopy = { ...chosen };
+  _adjustContrast(vibrantCopy);
 
-  return chosen.hex;
+  const frequencyRanking = [...colorsList].sort((a, b) => b.count - a.count);
+  const chromaticDominant = frequencyRanking.filter(
+    (c) => c.s >= 10 && c.l >= 8 && c.l <= 92 && c.count >= totalPixels * 0.02,
+  );
+
+  let dominantCandidate = chromaticDominant[0] ?? dominant;
+  if (chromaticDominant.length > 0) {
+    const topCount = chromaticDominant[0].count;
+    const distinct = chromaticDominant.find((c) => {
+      const rawDiff = Math.abs(c.h - chosen.h);
+      const hueDiff = Math.min(rawDiff, 360 - rawDiff);
+      return hueDiff >= 25 && c.count >= topCount * 0.35;
+    });
+    if (distinct) {
+      dominantCandidate = distinct;
+    }
+  }
+
+  const dominantCopy = { ...dominantCandidate };
+  _adjustContrast(dominantCopy);
+
+  return {
+    vibrant: vibrantCopy.hex,
+    dominant: dominantCopy.hex,
+  };
 }
 
 export const toHex = (val) =>
