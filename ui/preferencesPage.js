@@ -285,6 +285,21 @@ export class PreferencesPage extends Adw.PreferencesPage {
     });
     tintGnomeGroup.add(darkerRow);
 
+    const autoDominantTintRow = new Adw.SwitchRow({
+      title: _("Automatic Dominant Tint"),
+      subtitle: _(
+        "Use the dominant wallpaper color for tinting and the most vibrant color for the accent.",
+      ),
+    });
+    tintGnomeGroup.add(autoDominantTintRow);
+
+    this._settings.bind(
+      "auto-dominant-tint",
+      autoDominantTintRow,
+      "active",
+      Gio.SettingsBindFlags.DEFAULT,
+    );
+
     this._settings.bind(
       "tint-shell",
       TintShellRow,

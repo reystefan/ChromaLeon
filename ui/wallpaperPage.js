@@ -35,6 +35,7 @@ import {
   _getContrastRatio,
   _adjustContrast,
   toHex,
+  calculateWallpaperColors,
 } from "../utils/colorUtils.js";
 import { throwIfCancelled, isCancelledError } from "../utils/cancellation.js";
 import { getColorCache, writeColorCacheFile } from "../utils/cacheUtils.js";
@@ -1196,7 +1197,30 @@ export class WallpaperPage extends Adw.PreferencesPage {
         if (isPersistentChoice && cachedPersistent) {
           currentColor = cachedPersistent;
         } else {
-          currentColor = colors[0];
+          if (
+            this._activeTarget === "tint" &&
+            this._settings.get_boolean("auto-dominant-tint")
+          ) {
+            let dominant = cached?.dominant ?? null;
+            if (!dominant && uri) {
+              const extracted = await calculateWallpaperColors(uri);
+              if (extracted) {
+                dominant = extracted.dominant;
+                await writeColorCacheFile(
+                  uri,
+                  { vibrant: extracted.vibrant, dominant: extracted.dominant },
+                  cancellable,
+                );
+                if (cached) {
+                  cached.vibrant = extracted.vibrant;
+                  cached.dominant = extracted.dominant;
+                }
+              }
+            }
+            currentColor = dominant ?? colors[0];
+          } else {
+            currentColor = colors[0];
+          }
 
           if (!isPersistentChoice && cachedPersistent && uri) {
             const clearPayload = { [cfg.cacheKey]: null };

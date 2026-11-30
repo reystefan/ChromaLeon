@@ -136,6 +136,26 @@ export default class ChromaLeon extends Extension {
           }
         });
       },
+      "changed::auto-dominant-tint",
+      () =>
+        this._runOperation(async (cancellable) => {
+          this._settings.set_boolean("custom-tint-color", false);
+          await this._applyWallpaperColorsInternal(null, cancellable, {
+            applyAccent: false,
+            applyTint: true,
+            ignorePersistentTint: true,
+          });
+          throwIfCancelled(cancellable);
+          if (this._settings.get_boolean("tint-shell")) {
+            await this._updateShellStyles(cancellable);
+            throwIfCancelled(cancellable);
+          }
+          if (this._settings.get_boolean("tint-apps")) {
+            await this._updateAppStyles(cancellable);
+            throwIfCancelled(cancellable);
+            await this._reloadGtkStylesheet(cancellable);
+          }
+        }),
       "changed::gnome-colors",
       () =>
         this._runOperation(async (cancellable) => {
@@ -441,11 +461,16 @@ export default class ChromaLeon extends Extension {
   async _applyWallpaperColorsInternal(
     color = null,
     cancellable = null,
-    { applyAccent = true, applyTint = true } = {},
+    {
+      applyAccent = true,
+      applyTint = true,
+      ignorePersistentTint = false,
+    } = {},
   ) {
     throwIfCancelled(cancellable);
 
     const gnomeColors = this._settings.get_boolean("gnome-colors");
+    const autoDominantTint = this._settings.get_boolean("auto-dominant-tint");
     const persistentChoices = this._settings.get_boolean("persistent-choices");
     const shouldUpdateAccent =
       applyAccent &&
@@ -461,28 +486,47 @@ export default class ChromaLeon extends Extension {
 
     let cached = null;
     let vibrant = color;
+    let dominant = color;
 
-    if (!vibrant) {
+    if (!color) {
       const uri = this._getWallpaperUri();
       const colorCache = await getColorCache(cancellable);
       cached = colorCache[uri] ?? null;
 
-      const needsVibrant =
-        (shouldUpdateAccent &&
-          !(
-            persistentChoices &&
-            (cached?.persistentAccentColor || cached?.persistentColor)
-          )) ||
-        (shouldUpdateTint && !(persistentChoices && cached?.persistentTintColor));
+      if (ignorePersistentTint && uri && cached?.persistentTintColor) {
+        await writeColorCacheFile(
+          uri,
+          { persistentTintColor: null },
+          cancellable,
+        );
+        cached.persistentTintColor = null;
+      }
 
-      if (needsVibrant) {
-        if (cached?.vibrant) {
-          vibrant = cached.vibrant;
-        } else {
-          vibrant = await ColorUtils.calculateVibrantColor(uri);
-          if (vibrant) {
-            await writeColorCacheFile(uri, { vibrant }, cancellable);
-          }
+      const needAccentAuto =
+        shouldUpdateAccent &&
+        !(
+          persistentChoices &&
+          (cached?.persistentAccentColor || cached?.persistentColor)
+        );
+      const needTintAuto =
+        shouldUpdateTint &&
+        (ignorePersistentTint ||
+          !(persistentChoices && cached?.persistentTintColor));
+
+      vibrant = cached?.vibrant ?? null;
+      dominant = cached?.dominant ?? null;
+
+      const missingVibrant =
+        !vibrant && (needAccentAuto || (needTintAuto && !autoDominantTint));
+      const missingDominant =
+        !dominant && needTintAuto && autoDominantTint;
+
+      if (missingVibrant || missingDominant) {
+        const extracted = await ColorUtils.calculateWallpaperColors(uri);
+        if (extracted) {
+          vibrant = extracted.vibrant;
+          dominant = extracted.dominant;
+          await writeColorCacheFile(uri, { vibrant, dominant }, cancellable);
         }
       }
     }
@@ -502,10 +546,13 @@ export default class ChromaLeon extends Extension {
 
     let tintChanged = false;
     if (shouldUpdateTint) {
+      const autoTint = autoDominantTint ? (dominant ?? vibrant) : vibrant;
       const nextTint =
         color ??
-        (persistentChoices ? cached?.persistentTintColor : null) ??
-        vibrant;
+        (!ignorePersistentTint && persistentChoices
+          ? cached?.persistentTintColor
+          : null) ??
+        autoTint;
       tintChanged = this._setColorKey("tint-color", nextTint);
     }
 
