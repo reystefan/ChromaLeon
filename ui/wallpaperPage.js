@@ -36,6 +36,7 @@ import {
   _adjustContrast,
   toHex,
   calculateWallpaperColors,
+  PAIRED_COLOR_VERSION,
 } from "../utils/colorUtils.js";
 import { throwIfCancelled, isCancelledError } from "../utils/cancellation.js";
 import { getColorCache, writeColorCacheFile } from "../utils/cacheUtils.js";
@@ -1200,7 +1201,9 @@ export class WallpaperPage extends Adw.PreferencesPage {
           if (this._settings.get_boolean("auto-dominant-tint")) {
             const field =
               this._activeTarget === "tint" ? "dominant" : "pairedAccent";
-            let autoColor = cached?.[field] ?? null;
+            const isPairedStale =
+              cached?.pairedVersion !== PAIRED_COLOR_VERSION;
+            let autoColor = isPairedStale ? null : (cached?.[field] ?? null);
             if (!autoColor && uri) {
               const extracted = await calculateWallpaperColors(uri);
               if (extracted) {
@@ -1211,6 +1214,7 @@ export class WallpaperPage extends Adw.PreferencesPage {
                     vibrant: extracted.vibrant,
                     dominant: extracted.dominant,
                     pairedAccent: extracted.pairedAccent,
+                    pairedVersion: PAIRED_COLOR_VERSION,
                   },
                   cancellable,
                 );
@@ -1218,6 +1222,7 @@ export class WallpaperPage extends Adw.PreferencesPage {
                   cached.vibrant = extracted.vibrant;
                   cached.dominant = extracted.dominant;
                   cached.pairedAccent = extracted.pairedAccent;
+                  cached.pairedVersion = PAIRED_COLOR_VERSION;
                 }
               }
             }

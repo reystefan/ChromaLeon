@@ -540,13 +540,15 @@ export default class ChromaLeon extends Extension {
       vibrant = cached?.vibrant ?? null;
       dominant = cached?.dominant ?? null;
       pairedAccent = cached?.pairedAccent ?? null;
+      const isPairedStale =
+        cached?.pairedVersion !== ColorUtils.PAIRED_COLOR_VERSION;
 
       const missingVibrant =
         !vibrant && !autoDominantTint && (needAccentAuto || needTintAuto);
       const missingPairedAccent =
-        !pairedAccent && autoDominantTint && needAccentAuto;
+        (!pairedAccent || isPairedStale) && autoDominantTint && needAccentAuto;
       const missingDominant =
-        !dominant && autoDominantTint && needTintAuto;
+        (!dominant || isPairedStale) && autoDominantTint && needTintAuto;
 
       if (missingVibrant || missingPairedAccent || missingDominant) {
         const extracted = await ColorUtils.calculateWallpaperColors(uri);
@@ -556,7 +558,12 @@ export default class ChromaLeon extends Extension {
           pairedAccent = extracted.pairedAccent;
           await writeColorCacheFile(
             uri,
-            { vibrant, dominant, pairedAccent },
+            {
+              vibrant,
+              dominant,
+              pairedAccent,
+              pairedVersion: ColorUtils.PAIRED_COLOR_VERSION,
+            },
             cancellable,
           );
         }
