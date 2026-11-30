@@ -24,6 +24,8 @@ import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import GdkPixbuf from "gi://GdkPixbuf";
 
+export const PAIRED_COLOR_VERSION = 2;
+
 export function calculateWallpaperColors(uri) {
   return new Promise((resolve) => {
     if (!uri || !uri.startsWith("file://")) {
@@ -226,52 +228,149 @@ export function _processPixbufColors(pixbuf) {
     return _getRelativeLuminance(rgb.r, rgb.g, rgb.b);
   };
 
-  const frequencyRanking = [...colorsList].sort((a, b) => b.count - a.count);
-  const chromaticDominant = frequencyRanking.filter(
-    (c) => c.s >= 10 && c.l >= 8 && c.l <= 92 && c.count >= totalPixels * 0.02,
+  const chromaticBuckets = colorsList.filter(
+    (c) => c.s >= 10 && c.l >= 8 && c.l <= 92,
   );
 
-  const dominantCandidate = chromaticDominant[0] ?? dominant;
+  // Greedily group chromatic buckets into non-overlapping hue families (~44° wide).
+  const FAMILY_RADIUS = 22;
+  const unassigned = new Set(chromaticBuckets);
+  const hueFamilies = [];
+
+  while (unassigned.size > 0) {
+    let bestBinCenter = 0;
+    let bestBinCount = -1;
+
+    for (let bin = 0; bin < 36; bin++) {
+      const center = bin * 10 + 5;
+      let count = 0;
+      for (const b of unassigned) {
+        if (hueDistance(b.h, center) <= FAMILY_RADIUS) {
+          count += b.count;
+        }
+      }
+      if (count > bestBinCount) {
+        bestBinCount = count;
+        bestBinCenter = center;
+      }
+    }
+
+    if (bestBinCount <= 0) break;
+
+    const members = [];
+    let totalCount = 0;
+    let sinSum = 0;
+    let cosSum = 0;
+
+    for (const b of unassigned) {
+      if (hueDistance(b.h, bestBinCenter) <= FAMILY_RADIUS) {
+        members.push(b);
+        totalCount += b.count;
+        const rad = (b.h * Math.PI) / 180;
+        sinSum += Math.sin(rad) * b.count;
+        cosSum += Math.cos(rad) * b.count;
+      }
+    }
+
+    for (const m of members) {
+      unassigned.delete(m);
+    }
+
+    const centerHue =
+      ((Math.atan2(sinSum, cosSum) * 180) / Math.PI + 360) % 360;
+    hueFamilies.push({
+      centerHue,
+      totalCount,
+      buckets: members,
+    });
+  }
+
+  hueFamilies.sort((a, b) => b.totalCount - a.totalCount);
+
+  const hasChromaticDominant =
+    hueFamilies.length > 0 && hueFamilies[0].totalCount >= totalPixels * 0.02;
+  const dominantFamily = hasChromaticDominant ? hueFamilies[0] : null;
+
+  let dominantCandidate = dominant;
+  if (dominantFamily) {
+    dominantCandidate = dominantFamily.buckets.reduce((best, b) =>
+      b.count > best.count ? b : best,
+    );
+  }
   const dominantCopy = { ...dominantCandidate };
   _adjustContrast(dominantCopy);
 
   const domLum = bucketLuminance(dominantCandidate);
   const minClusterPixels = Math.max(12, Math.floor(totalPixels * 0.004));
 
+  // Build ranked secondary hue-family candidates (excluding dominant family and adjacent hues).
+  const rankedCandidates = [];
+  for (const family of hueFamilies) {
+    if (family === dominantFamily) continue;
+    if (family.totalCount < minClusterPixels) continue;
+    if (
+      dominantFamily &&
+      hueDistance(family.centerHue, dominantFamily.centerHue) < 40
+    ) {
+      continue;
+    }
+
+    let rep = null;
+    let bestRepWeight = -1;
+    for (const c of family.buckets) {
+      if (c.s < 20 || c.l < 18 || c.l > 88) continue;
+
+      const repSat = Math.pow(c.s / 100, 1.4);
+      let repL = 1.0;
+      if (c.l < 35) repL = Math.max(0.25, c.l / 35);
+      else if (c.l > 80) repL = Math.max(0.45, 1 - (c.l - 80) / 25);
+
+      const repWeight =
+        repSat * repL * Math.pow(c.count / family.totalCount, 0.25);
+      if (repWeight > bestRepWeight) {
+        bestRepWeight = repWeight;
+        rep = c;
+      }
+    }
+
+    if (rep) {
+      rankedCandidates.push({ family, rep });
+    }
+  }
+
   let bestHighlight = null;
   let bestScore = -1;
 
-  for (const c of colorsList) {
-    if (c.s < 25 || c.l < 18 || c.l > 88) continue;
+  for (let rank = 0; rank < rankedCandidates.length; rank++) {
+    const { family, rep } = rankedCandidates[rank];
+    const clusterPct = family.totalCount / totalPixels;
+    const areaScore = Math.pow(clusterPct, 0.45);
+    const dominanceRankBonus = rank === 0 ? 1.35 : rank === 1 ? 1.15 : 1.0;
+    const satScore = Math.pow(rep.s / 100, 1.3);
 
-    const hueDiff = hueDistance(c.h, dominantCandidate.h);
-    if (hueDiff < 40) continue;
-
-    let clusterCount = 0;
-    for (const other of colorsList) {
-      if (other.s >= 20 && hueDistance(other.h, c.h) <= 18) {
-        clusterCount += other.count;
-      }
-    }
-    if (clusterCount < minClusterPixels) continue;
-
-    const satScore = Math.pow(c.s / 100, 1.5);
     let lScore = 1.0;
-    if (c.l < 35) lScore = Math.max(0.2, c.l / 35);
-    else if (c.l > 80) lScore = Math.max(0.4, 1 - (c.l - 80) / 25);
+    if (rep.l < 35) lScore = Math.max(0.2, rep.l / 35);
+    else if (rep.l > 80) lScore = Math.max(0.4, 1 - (rep.l - 80) / 25);
 
+    const hueDiff = dominantFamily
+      ? hueDistance(family.centerHue, dominantFamily.centerHue)
+      : 180;
     const hueBonus =
-      0.5 + 0.8 * Math.sin(((Math.min(hueDiff, 180) / 180) * Math.PI) / 2);
-    const lumDiff = Math.abs(bucketLuminance(c) - domLum);
+      0.55 + 0.75 * Math.sin(((Math.min(hueDiff, 180) / 180) * Math.PI) / 2);
+    const lumDiff = Math.abs(bucketLuminance(rep) - domLum);
     const lumContrastBonus = 1 + 0.25 * Math.min(1, lumDiff * 1.5);
-    const areaScore = Math.log10(clusterCount + 10);
 
     const score =
-      satScore * lScore * hueBonus * lumContrastBonus * areaScore;
+      areaScore *
+      dominanceRankBonus *
+      satScore *
+      lScore *
+      hueBonus *
+      lumContrastBonus;
 
     if (score > bestScore) {
       bestScore = score;
-      bestHighlight = c;
+      bestHighlight = rep;
     }
   }
 
