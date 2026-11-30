@@ -825,7 +825,11 @@ export default class ChromaLeon extends Extension {
     const isDark =
       this._interfaceSettings.get_string("color-scheme") === "prefer-dark";
     const key = isDark ? "picture-uri-dark" : "picture-uri";
-    return this._bgSettings.get_string(key);
+    let uri = this._bgSettings.get_string(key);
+    if (uri && !uri.startsWith("file://") && uri.startsWith("/")) {
+      uri = Gio.File.new_for_path(uri).get_uri();
+    }
+    return uri;
   }
 
   async _reloadGtkStylesheet(cancellable = null) {
