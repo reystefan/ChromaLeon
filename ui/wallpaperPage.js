@@ -1197,27 +1197,31 @@ export class WallpaperPage extends Adw.PreferencesPage {
         if (isPersistentChoice && cachedPersistent) {
           currentColor = cachedPersistent;
         } else {
-          if (
-            this._activeTarget === "tint" &&
-            this._settings.get_boolean("auto-dominant-tint")
-          ) {
-            let dominant = cached?.dominant ?? null;
-            if (!dominant && uri) {
+          if (this._settings.get_boolean("auto-dominant-tint")) {
+            const field =
+              this._activeTarget === "tint" ? "dominant" : "pairedAccent";
+            let autoColor = cached?.[field] ?? null;
+            if (!autoColor && uri) {
               const extracted = await calculateWallpaperColors(uri);
               if (extracted) {
-                dominant = extracted.dominant;
+                autoColor = extracted[field];
                 await writeColorCacheFile(
                   uri,
-                  { vibrant: extracted.vibrant, dominant: extracted.dominant },
+                  {
+                    vibrant: extracted.vibrant,
+                    dominant: extracted.dominant,
+                    pairedAccent: extracted.pairedAccent,
+                  },
                   cancellable,
                 );
                 if (cached) {
                   cached.vibrant = extracted.vibrant;
                   cached.dominant = extracted.dominant;
+                  cached.pairedAccent = extracted.pairedAccent;
                 }
               }
             }
-            currentColor = dominant ?? colors[0];
+            currentColor = autoColor ?? colors[0];
           } else {
             currentColor = colors[0];
           }
