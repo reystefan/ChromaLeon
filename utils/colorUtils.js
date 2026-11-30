@@ -216,30 +216,76 @@ export function _processPixbufColors(pixbuf) {
   const vibrantCopy = { ...chosen };
   _adjustContrast(vibrantCopy);
 
+  const hueDistance = (h1, h2) => {
+    const d = Math.abs(h1 - h2);
+    return Math.min(d, 360 - d);
+  };
+
+  const bucketLuminance = (c) => {
+    const rgb = hslToRgb(c.h, c.s, c.l);
+    return _getRelativeLuminance(rgb.r, rgb.g, rgb.b);
+  };
+
   const frequencyRanking = [...colorsList].sort((a, b) => b.count - a.count);
   const chromaticDominant = frequencyRanking.filter(
     (c) => c.s >= 10 && c.l >= 8 && c.l <= 92 && c.count >= totalPixels * 0.02,
   );
 
-  let dominantCandidate = chromaticDominant[0] ?? dominant;
-  if (chromaticDominant.length > 0) {
-    const topCount = chromaticDominant[0].count;
-    const distinct = chromaticDominant.find((c) => {
-      const rawDiff = Math.abs(c.h - chosen.h);
-      const hueDiff = Math.min(rawDiff, 360 - rawDiff);
-      return hueDiff >= 25 && c.count >= topCount * 0.35;
-    });
-    if (distinct) {
-      dominantCandidate = distinct;
+  const dominantCandidate = chromaticDominant[0] ?? dominant;
+  const dominantCopy = { ...dominantCandidate };
+  _adjustContrast(dominantCopy);
+
+  const domLum = bucketLuminance(dominantCandidate);
+  const minClusterPixels = Math.max(12, Math.floor(totalPixels * 0.004));
+
+  let bestHighlight = null;
+  let bestScore = -1;
+
+  for (const c of colorsList) {
+    if (c.s < 25 || c.l < 18 || c.l > 88) continue;
+
+    const hueDiff = hueDistance(c.h, dominantCandidate.h);
+    if (hueDiff < 40) continue;
+
+    let clusterCount = 0;
+    for (const other of colorsList) {
+      if (other.s >= 20 && hueDistance(other.h, c.h) <= 18) {
+        clusterCount += other.count;
+      }
+    }
+    if (clusterCount < minClusterPixels) continue;
+
+    const satScore = Math.pow(c.s / 100, 1.5);
+    let lScore = 1.0;
+    if (c.l < 35) lScore = Math.max(0.2, c.l / 35);
+    else if (c.l > 80) lScore = Math.max(0.4, 1 - (c.l - 80) / 25);
+
+    const hueBonus =
+      0.5 + 0.8 * Math.sin(((Math.min(hueDiff, 180) / 180) * Math.PI) / 2);
+    const lumDiff = Math.abs(bucketLuminance(c) - domLum);
+    const lumContrastBonus = 1 + 0.25 * Math.min(1, lumDiff * 1.5);
+    const areaScore = Math.log10(clusterCount + 10);
+
+    const score =
+      satScore * lScore * hueBonus * lumContrastBonus * areaScore;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestHighlight = c;
     }
   }
 
-  const dominantCopy = { ...dominantCandidate };
-  _adjustContrast(dominantCopy);
+  let pairedAccent = vibrantCopy.hex;
+  if (bestHighlight) {
+    const highlightCopy = { ...bestHighlight };
+    _adjustContrast(highlightCopy);
+    pairedAccent = highlightCopy.hex;
+  }
 
   return {
     vibrant: vibrantCopy.hex,
     dominant: dominantCopy.hex,
+    pairedAccent,
   };
 }
 
