@@ -24,7 +24,7 @@ import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import GdkPixbuf from "gi://GdkPixbuf";
 
-export const PAIRED_COLOR_VERSION = 2;
+export const PAIRED_COLOR_VERSION = 3;
 
 export function calculateWallpaperColors(uri) {
   return new Promise((resolve) => {
@@ -158,9 +158,21 @@ export function _processPixbufColors(pixbuf) {
       let hex = `#${Math.floor(qr).toString(16).padStart(2, "0")}${Math.floor(qg).toString(16).padStart(2, "0")}${Math.floor(qb).toString(16).padStart(2, "0")}`;
 
       if (!colorMap.has(hex)) {
-        colorMap.set(hex, { count: 0, h: h, s: s, l: l });
+        colorMap.set(hex, {
+          count: 0,
+          h: h,
+          s: s,
+          l: l,
+          rSum: 0,
+          gSum: 0,
+          bSum: 0,
+        });
       }
-      colorMap.get(hex).count += 1;
+      const entry = colorMap.get(hex);
+      entry.count += 1;
+      entry.rSum += r;
+      entry.gSum += g;
+      entry.bSum += b;
     }
   }
 
@@ -228,7 +240,27 @@ export function _processPixbufColors(pixbuf) {
     return _getRelativeLuminance(rgb.r, rgb.g, rgb.b);
   };
 
-  const chromaticBuckets = colorsList.filter(
+  const avgColorsList = [];
+  let avgDominant = null;
+  for (const [hex, data] of colorMap.entries()) {
+    const avgR = data.rSum / data.count;
+    const avgG = data.gSum / data.count;
+    const avgB = data.bSum / data.count;
+    const [avgH, avgS, avgL] = rgbToHsl(avgR, avgG, avgB);
+    const bucket = {
+      hex,
+      count: data.count,
+      h: avgH,
+      s: avgS,
+      l: avgL,
+    };
+    avgColorsList.push(bucket);
+    if (!avgDominant || bucket.count > avgDominant.count) {
+      avgDominant = bucket;
+    }
+  }
+
+  const chromaticBuckets = avgColorsList.filter(
     (c) => c.s >= 10 && c.l >= 8 && c.l <= 92,
   );
 
@@ -291,7 +323,7 @@ export function _processPixbufColors(pixbuf) {
     hueFamilies.length > 0 && hueFamilies[0].totalCount >= totalPixels * 0.02;
   const dominantFamily = hasChromaticDominant ? hueFamilies[0] : null;
 
-  let dominantCandidate = dominant;
+  let dominantCandidate = avgDominant ?? dominant;
   if (dominantFamily) {
     dominantCandidate = dominantFamily.buckets.reduce((best, b) =>
       b.count > best.count ? b : best,
