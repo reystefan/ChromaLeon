@@ -24,7 +24,7 @@ import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import GdkPixbuf from "gi://GdkPixbuf";
 
-export const PAIRED_COLOR_VERSION = 3;
+export const PAIRED_COLOR_VERSION = 4;
 
 export function calculateWallpaperColors(uri) {
   return new Promise((resolve) => {
@@ -406,16 +406,103 @@ export function _processPixbufColors(pixbuf) {
     }
   }
 
-  let pairedAccent = vibrantCopy.hex;
+  // Mirror ChromaLeon's native WallpaperPage palette so paired auto colors always highlight an existing swatch.
+  const paletteSource = colorsList.map((c) => ({ ...c }));
+  const paletteVibrant = [...paletteSource].sort((a, b) => {
+    const scoreA =
+      a.s * a.s * (1 - Math.abs(a.l - 50) / 50) * Math.log(a.count + 1);
+    const scoreB =
+      b.s * b.s * (1 - Math.abs(b.l - 50) / 50) * Math.log(b.count + 1);
+    return scoreB - scoreA;
+  });
+
+  const palette = [];
+  const paletteHexes = new Set();
+  const isTooSimilarToPalette = (color) =>
+    palette.some(
+      (used) =>
+        hueDistance(color.h, used.h) < 25 &&
+        Math.abs(color.s - used.s) < 20 &&
+        Math.abs(color.l - used.l) < 20,
+    );
+
+  for (const color of paletteVibrant) {
+    _adjustContrast(color);
+    if (!paletteHexes.has(color.hex) && !isTooSimilarToPalette(color)) {
+      paletteHexes.add(color.hex);
+      palette.push({ hex: color.hex, h: color.h, s: color.s, l: color.l });
+    }
+  }
+
+  const paletteFrequency = [...paletteSource].sort(
+    (a, b) => b.count - a.count,
+  );
+  for (const color of paletteFrequency) {
+    _adjustContrast(color);
+    if (!paletteHexes.has(color.hex) && !isTooSimilarToPalette(color)) {
+      paletteHexes.add(color.hex);
+      palette.push({ hex: color.hex, h: color.h, s: color.s, l: color.l });
+    }
+  }
+
+  const nativePalette = palette.slice(0, 60);
+
+  const snapToPalette = (
+    target,
+    { minHueFrom = null, excludeHex = null } = {},
+  ) => {
+    if (nativePalette.length === 0) return target;
+
+    const exact = nativePalette.find((p) => p.hex === target.hex);
+    if (exact && (exact.hex !== excludeHex || nativePalette.length === 1)) {
+      return exact;
+    }
+
+    let pool =
+      excludeHex && nativePalette.length > 1
+        ? nativePalette.filter((p) => p.hex !== excludeHex)
+        : nativePalette;
+
+    if (minHueFrom !== null) {
+      const distinct = pool.filter((p) => hueDistance(p.h, minHueFrom) >= 35);
+      if (distinct.length > 0) pool = distinct;
+    }
+
+    let best = pool[0];
+    let bestDist = Infinity;
+    for (const p of pool) {
+      const hDist =
+        target.s < 10 && p.s < 10 ? 0 : hueDistance(target.h, p.h);
+      const dist =
+        hDist * 2.5 +
+        Math.abs(target.s - p.s) * 0.8 +
+        Math.abs(target.l - p.l) * 0.6;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = p;
+      }
+    }
+    return best;
+  };
+
+  const dominantSwatch = snapToPalette(dominantCopy);
+  const dominantHex = dominantSwatch.hex;
+
+  let pairedAccent;
   if (bestHighlight) {
     const highlightCopy = { ...bestHighlight };
     _adjustContrast(highlightCopy);
-    pairedAccent = highlightCopy.hex;
+    pairedAccent = snapToPalette(highlightCopy, {
+      minHueFrom: dominantSwatch.h,
+      excludeHex: dominantHex,
+    }).hex;
+  } else {
+    pairedAccent = snapToPalette(vibrantCopy).hex;
   }
 
   return {
     vibrant: vibrantCopy.hex,
-    dominant: dominantCopy.hex,
+    dominant: dominantHex,
     pairedAccent,
   };
 }
