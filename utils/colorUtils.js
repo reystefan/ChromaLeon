@@ -24,7 +24,7 @@ import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import GdkPixbuf from "gi://GdkPixbuf";
 
-export const PAIRED_COLOR_VERSION = 4;
+export const PAIRED_COLOR_VERSION = 5;
 
 export function calculateWallpaperColors(uri) {
   return new Promise((resolve) => {
@@ -406,7 +406,7 @@ export function _processPixbufColors(pixbuf) {
     }
   }
 
-  // Mirror ChromaLeon's native WallpaperPage palette so paired auto colors always highlight an existing swatch.
+  // Mirror ChromaLeon's 8 main visible WallpaperPage swatches so paired auto colors always highlight a visible swatch.
   const paletteSource = colorsList.map((c) => ({ ...c }));
   const paletteVibrant = [...paletteSource].sort((a, b) => {
     const scoreA =
@@ -445,7 +445,7 @@ export function _processPixbufColors(pixbuf) {
     }
   }
 
-  const nativePalette = palette.slice(0, 60);
+  const nativePalette = palette.slice(0, 8);
 
   const snapToPalette = (
     target,
