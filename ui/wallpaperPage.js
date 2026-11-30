@@ -35,8 +35,6 @@ import {
   _getContrastRatio,
   _adjustContrast,
   toHex,
-  calculateWallpaperColors,
-  PAIRED_COLOR_VERSION,
 } from "../utils/colorUtils.js";
 import { throwIfCancelled, isCancelledError } from "../utils/cancellation.js";
 import { getColorCache, writeColorCacheFile } from "../utils/cacheUtils.js";
@@ -1190,62 +1188,8 @@ export class WallpaperPage extends Adw.PreferencesPage {
     if (!isGnomeColor) {
       const isPersistentChoice =
         this._settings.get_boolean("persistent-choices");
-      const cachedPersistent =
-        cached?.[cfg.cacheKey] ??
-        (cfg.legacyCacheKey ? cached?.[cfg.legacyCacheKey] : null);
 
-      if (wallpaperChanged) {
-        if (isPersistentChoice && cachedPersistent) {
-          currentColor = cachedPersistent;
-        } else {
-          if (this._settings.get_boolean("auto-dominant-tint")) {
-            const field =
-              this._activeTarget === "tint" ? "dominant" : "pairedAccent";
-            const isPairedStale =
-              cached?.pairedVersion !== PAIRED_COLOR_VERSION;
-            let autoColor = isPairedStale ? null : (cached?.[field] ?? null);
-            if (!autoColor && uri) {
-              const extracted = await calculateWallpaperColors(uri);
-              if (extracted) {
-                autoColor = extracted[field];
-                await writeColorCacheFile(
-                  uri,
-                  {
-                    vibrant: extracted.vibrant,
-                    dominant: extracted.dominant,
-                    pairedAccent: extracted.pairedAccent,
-                    pairedVersion: PAIRED_COLOR_VERSION,
-                  },
-                  cancellable,
-                );
-                if (cached) {
-                  cached.vibrant = extracted.vibrant;
-                  cached.dominant = extracted.dominant;
-                  cached.pairedAccent = extracted.pairedAccent;
-                  cached.pairedVersion = PAIRED_COLOR_VERSION;
-                }
-              }
-            }
-            currentColor = autoColor ?? colors[0];
-          } else {
-            currentColor = colors[0];
-          }
-
-          if (!isPersistentChoice && cachedPersistent && uri) {
-            const clearPayload = { [cfg.cacheKey]: null };
-            if (cfg.legacyCacheKey) clearPayload[cfg.legacyCacheKey] = null;
-            await writeColorCacheFile(uri, clearPayload, cancellable);
-            if (cached) {
-              cached[cfg.cacheKey] = null;
-              if (cfg.legacyCacheKey) cached[cfg.legacyCacheKey] = null;
-            }
-          }
-        }
-
-        if (this._settings.get_string(cfg.colorKey) !== currentColor) {
-          this._settings.set_string(cfg.colorKey, currentColor);
-        }
-      } else {
+      if (!wallpaperChanged) {
         if (isPersistentChoice && uri && currentColor) {
           if (cached?.[cfg.cacheKey] !== currentColor) {
             await writeColorCacheFile(
