@@ -58,6 +58,13 @@ export default class ChromaLeon extends Extension {
 
   enable() {
     this._settings = this.getSettings();
+    if (
+      this._settings.get_boolean("darker") &&
+      this._settings.get_int("dark-tint-level") === 0
+    ) {
+      this._settings.set_int("dark-tint-level", 2);
+      this._settings.set_boolean("darker", false);
+    }
     this._savedColorScheme = sessionMode.colorScheme;
 
     this._settings.set_string("last-error", "");
@@ -142,7 +149,7 @@ export default class ChromaLeon extends Extension {
       () => this._markDirty("apps"),
       "changed::tinting-strength",
       () => this._markDirty("shell", "apps", "reload"),
-      "changed::darker",
+      "changed::dark-tint-level",
       () => this._markDirty("shell", "apps", "reload"),
       "changed::prefer-light",
       () => this._markDirty("shell"),
@@ -493,7 +500,7 @@ export default class ChromaLeon extends Extension {
     throwIfCancelled(cancellable);
 
     const color = this._settings.get_string("accent-color");
-    const darker = this._settings.get_boolean("darker");
+    const darkTintLevel = this._settings.get_int("dark-tint-level");
     const tintShell = this._settings.get_boolean("tint-shell");
     const gnomeColors = this._settings.get_boolean("gnome-colors");
     const tintPanel = this._settings.get_boolean("tint-panel");
@@ -507,7 +514,7 @@ export default class ChromaLeon extends Extension {
       this.path,
       color,
       tintShell,
-      darker,
+      darkTintLevel,
       gnomeColors,
       tintPanel,
       tintStrength,
@@ -571,7 +578,7 @@ export default class ChromaLeon extends Extension {
 
     const color = this._settings.get_string("accent-color");
     const gtk3 = this._settings.get_boolean("tint-gtk3");
-    const darker = this._settings.get_boolean("darker");
+    const darkTintLevel = this._settings.get_int("dark-tint-level");
     const isDark =
       this._interfaceSettings.get_string("color-scheme") === "prefer-dark";
     const tintApps = this._settings.get_boolean("tint-apps");
@@ -584,7 +591,7 @@ export default class ChromaLeon extends Extension {
       tintApps,
       isDark,
       gtk3,
-      darker,
+      darkTintLevel,
       gnomeColors,
       tintStrength,
       cancellable,
