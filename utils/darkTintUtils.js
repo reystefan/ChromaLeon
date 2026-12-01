@@ -97,10 +97,10 @@ export function isDarkNeutralSurface(r, g, b) {
 export function transformDarkSurfaceRgb(r, g, b, level) {
   if (level === DARK_TINT_LEVEL_DARKER) {
     if (r === 0x22 && g === 0x22 && b === 0x26) {
-      return [0x11, 0x11, 0x11];
+      return [0x11, 0x11, 0x13];
     }
-    const [L] = rgbToOklab(r, g, b);
-    return oklabToRgb(Math.max(0, L - OKLAB_DELTA_L), 0, 0);
+    const [L, a, bOk] = rgbToOklab(r, g, b);
+    return oklabToRgb(Math.max(0, L - OKLAB_DELTA_L), a, bOk);
   }
 
   if (level === DARK_TINT_LEVEL_DARKEST) {

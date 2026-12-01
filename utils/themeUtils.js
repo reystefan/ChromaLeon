@@ -160,7 +160,7 @@ export async function updateShellStylesheet(
     );
     const [panelBg, panelShadow] =
       darkTintLevel === 1
-        ? ["#0a0a0a", "rgba(28, 28, 28, 0.65)"]
+        ? ["#0a0a0c", "rgba(28, 28, 32, 0.65)"]
         : darkTintLevel === 2
           ? ["#0f0f10", "rgba(34, 34, 38, 0.65)"]
           : ["#1b1b1d", "rgba(46, 46, 50, 0.55)"];
