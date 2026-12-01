@@ -165,9 +165,9 @@ export async function updateShellStylesheet(
       7,
     );
     cssPanelDarker = panelStyle(
-      "#0f0f10",
+      "#0a0a0c",
       `${getConvertedStrength(tintStrength, false)}%`,
-      "rgba(34, 34, 38, 0.65)",
+      "rgba(28, 28, 32, 0.65)",
       7,
     );
   }
