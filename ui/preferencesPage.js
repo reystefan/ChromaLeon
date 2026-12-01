@@ -279,11 +279,18 @@ export class PreferencesPage extends Adw.PreferencesPage {
     });
     tintGnomeGroup.add(TintingStrengthRow);
 
-    const darkerRow = new Adw.SwitchRow({
-      title: _("Darker Tint"),
-      subtitle: _("Applies a darker tint."),
+    const darkTintLevelStringList = Gtk.StringList.new([
+      _("Default"),
+      _("Darker"),
+      _("Darkest"),
+    ]);
+
+    const darkTintLevelRow = new Adw.ComboRow({
+      title: _("Dark Tint Level"),
+      subtitle: _("Determines how dark tinted surfaces appear in dark mode."),
+      model: darkTintLevelStringList,
     });
-    tintGnomeGroup.add(darkerRow);
+    tintGnomeGroup.add(darkTintLevelRow);
 
     const autoDominantTintRow = new Adw.SwitchRow({
       title: _("Automatic Dominant Tint"),
@@ -336,9 +343,9 @@ export class PreferencesPage extends Adw.PreferencesPage {
     );
 
     this._settings.bind(
-      "darker",
-      darkerRow,
-      "active",
+      "dark-tint-level",
+      darkTintLevelRow,
+      "selected",
       Gio.SettingsBindFlags.DEFAULT,
     );
   }
