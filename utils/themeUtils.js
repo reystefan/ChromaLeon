@@ -30,6 +30,7 @@ import {
   loadTheme,
 } from "resource:///org/gnome/shell/ui/main.js";
 import { writeFile } from "./fileUtils.js";
+import { applyDarkTintLevel } from "./darkTintUtils.js";
 
 const GTK_VERSIONS = ["gtk-3.0", "gtk-4.0"];
 const REGEX_MARKER =
@@ -127,7 +128,7 @@ export async function updateShellStylesheet(
   extensionPath,
   color,
   tinted,
-  darker,
+  darkTintLevel,
   gnomeColors,
   tintPanel,
   tintStrength,
@@ -149,7 +150,6 @@ export async function updateShellStylesheet(
 
   let cssPanel = "";
   let cssPanelDark = "";
-  let cssPanelDarker = "";
 
   if (tinted) {
     cssPanel = panelStyle(
@@ -158,16 +158,16 @@ export async function updateShellStylesheet(
       "rgba(34, 34, 38, 0.1)",
       5,
     );
+    const [panelBg, panelShadow] =
+      darkTintLevel === 1
+        ? ["#0a0a0c", "rgba(28, 28, 32, 0.65)"]
+        : darkTintLevel === 2
+          ? ["#0f0f10", "rgba(34, 34, 38, 0.65)"]
+          : ["#1b1b1d", "rgba(46, 46, 50, 0.55)"];
     cssPanelDark = panelStyle(
-      "#1b1b1d",
+      panelBg,
       `${getConvertedStrength(tintStrength, false)}%`,
-      "rgba(46, 46, 50, 0.55)",
-      7,
-    );
-    cssPanelDarker = panelStyle(
-      "#0a0a0c",
-      `${getConvertedStrength(tintStrength, false)}%`,
-      "rgba(28, 28, 32, 0.65)",
+      panelShadow,
       7,
     );
   }
@@ -200,10 +200,6 @@ export async function updateShellStylesheet(
     `${extensionPath}/templates/shell/tinted_light_full.template.css`,
   );
 
-  const tintedDarkerTemplate = Gio.File.new_for_path(
-    `${extensionPath}/templates/shell/tinted_darker.template.css`,
-  );
-
   const fileLight = tinted
     ? fullLight
       ? tintedLightFullTemplate
@@ -211,11 +207,7 @@ export async function updateShellStylesheet(
     : fullLight
       ? shellAccentTemplateFullLight
       : shellAccentTemplateLight;
-  const fileDark = tinted
-    ? darker
-      ? tintedDarkerTemplate
-      : tintedDarkTemplate
-    : shellAccentTemplateDark;
+  const fileDark = tinted ? tintedDarkTemplate : shellAccentTemplateDark;
 
   if (!customStylesheetFile.query_exists(null)) {
     try {
@@ -244,6 +236,10 @@ export async function updateShellStylesheet(
       let textDark = new TextDecoder().decode(contentsDark);
       let textCustom = new TextDecoder().decode(contentsCustom);
 
+      if (tinted && darkTintLevel > 0) {
+        textDark = applyDarkTintLevel(textDark, darkTintLevel);
+      }
+
       let cssLight = textLight
         .replace(/@@ACCENT@@/g, accentValue)
         .replace(/-st-accent-color/g, accentValue)
@@ -256,7 +252,7 @@ export async function updateShellStylesheet(
       let cssDark = textDark
         .replace(/@@ACCENT@@/g, accentValue)
         .replace(/-st-accent-color/g, accentValue)
-        .replace(/@@PANEL@@/g, darker ? cssPanelDarker : cssPanelDark)
+        .replace(/@@PANEL@@/g, cssPanelDark)
         .replace(
           /@@TINT_STRENGTH@@/g,
           `${getConvertedStrength(tintStrength, false)}%`,
@@ -302,7 +298,7 @@ export async function updateGtkStylesheet(
   tinted,
   isDark,
   tintGTK3,
-  darker,
+  darkTintLevel,
   gnomeColors,
   tintStrength,
   cancellable,
@@ -318,15 +314,30 @@ export async function updateGtkStylesheet(
   const tintedGtk3DarkStyle = Gio.File.new_for_path(
     `${extensionPath}/templates/gtk/gtk3_dark_tinted.template.css`,
   );
-  const tintedGtk3DarkerStyle = Gio.File.new_for_path(
-    `${extensionPath}/templates/gtk/gtk3_darker_tinted.template.css`,
-  );
   const tintedGtk4Style = Gio.File.new_for_path(
     `${extensionPath}/templates/gtk/gtk4_tinted.template.css`,
   );
-  const tintedGtk4DarkerStyle = Gio.File.new_for_path(
-    `${extensionPath}/templates/gtk/gtk4_darker_tinted.template.css`,
-  );
+
+  const renderGtkTemplate = async (templateFile, transformDark) => {
+    const [contents] = await templateFile.load_contents_async(cancellable);
+    let rawCss = new TextDecoder().decode(contents);
+    if (transformDark && darkTintLevel > 0) {
+      rawCss = applyDarkTintLevel(rawCss, darkTintLevel);
+    }
+    return rawCss
+      .replace(
+        /@@TINT_STRENGTH@@/g,
+        getConvertedStrength(tintStrength, true, 0.12),
+      )
+      .replace(
+        /@@TINT_STRENGTH_DARK@@/g,
+        getConvertedStrength(tintStrength, true, 0.1),
+      )
+      .replace(
+        /@@TINT_STRENGTH_CARD@@/g,
+        getConvertedStrength(tintStrength, true, 0.06),
+      );
+  };
 
   const gtk4 = async () => {
     const dirPath = `${configDir}/gtk-4.0`;
@@ -340,22 +351,7 @@ export async function updateGtkStylesheet(
 
     let accentContent;
     if (tinted) {
-      const templateFile = darker ? tintedGtk4DarkerStyle : tintedGtk4Style;
-      const [contents] = await templateFile.load_contents_async(cancellable);
-      const css = new TextDecoder()
-        .decode(contents)
-        .replace(
-          /@@TINT_STRENGTH@@/g,
-          getConvertedStrength(tintStrength, true, 0.12),
-        )
-        .replace(
-          /@@TINT_STRENGTH_DARK@@/g,
-          getConvertedStrength(tintStrength, true, 0.1),
-        )
-        .replace(
-          /@@TINT_STRENGTH_CARD@@/g,
-          getConvertedStrength(tintStrength, true, 0.06),
-        );
+      const css = await renderGtkTemplate(tintedGtk4Style, true);
       accentContent = gnomeColors
         ? css
         : `@define-color accent_bg_color ${color};\n@define-color accent_color oklab(from ${color} min(l, 0.5) a b);\n\n${css}`;
@@ -393,26 +389,9 @@ export async function updateGtkStylesheet(
     let accentContent;
     if (tinted && tintGTK3) {
       const templateFile = isDark
-        ? darker
-          ? tintedGtk3DarkerStyle
-          : tintedGtk3DarkStyle
+        ? tintedGtk3DarkStyle
         : tintedGtk3LightStyle;
-
-      const [contents] = await templateFile.load_contents_async(cancellable);
-      const css = new TextDecoder()
-        .decode(contents)
-        .replace(
-          /@@TINT_STRENGTH@@/g,
-          getConvertedStrength(tintStrength, true, 0.12),
-        )
-        .replace(
-          /@@TINT_STRENGTH_DARK@@/g,
-          getConvertedStrength(tintStrength, true, 0.1),
-        )
-        .replace(
-          /@@TINT_STRENGTH_CARD@@/g,
-          getConvertedStrength(tintStrength, true, 0.06),
-        );
+      const css = await renderGtkTemplate(templateFile, isDark);
       accentContent = `@define-color accent_bg_color ${color};\n@define-color accent_color mix(${color},${isDark ? "white,0.4" : "black,0.17"});\n\n${css}`;
     } else {
       accentContent = `@define-color accent_bg_color ${color};\n@define-color accent_color mix(${color},${isDark ? "white,0.4" : "black,0.17"});\n`;
