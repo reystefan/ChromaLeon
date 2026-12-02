@@ -27,9 +27,12 @@ export const DARK_TINT_LEVEL_DARKEST = 2;
 const SURFACE_TOKEN_RE =
   /#([0-9a-fA-F]{6})|rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)/g;
 const ELEVATED_SURFACE_MIN = 0x24;
+const MID_ELEVATED_SURFACE_MIN = 0x17;
 const ELEVATED_SURFACE_MAX = 0x60;
 const ELEVATED_SHELL_MIX_RE =
   /st-mix\(@@ACCENT@@,\s*(#([0-9a-fA-F]{6})|rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)),\s*@@TINT_STRENGTH@@\)/g;
+const ELEVATED_GTK_MIX_RE =
+  /mix\(\s*#([0-9a-fA-F]{6})\s*,\s*@chromaleon_tint_color\s*,\s*@@TINT_STRENGTH(?:_DARK)?@@\s*\)/g;
 
 function srgbToLinear(c) {
   const s = c / 255;
@@ -160,10 +163,16 @@ export function applyDarkTintLevel(css, level) {
   );
 }
 
-function isElevatedNeutralDarkerSurface(r, g, b) {
-  return (
-    r === g && g === b && r >= ELEVATED_SURFACE_MIN && r <= ELEVATED_SURFACE_MAX
-  );
+function parseHexRgb(hex) {
+  return [
+    parseInt(hex.slice(0, 2), 16),
+    parseInt(hex.slice(2, 4), 16),
+    parseInt(hex.slice(4, 6), 16),
+  ];
+}
+
+function isNeutralDarkerRange(r, g, b, min = ELEVATED_SURFACE_MIN) {
+  return r === g && g === b && r >= min && r <= ELEVATED_SURFACE_MAX;
 }
 
 /**
@@ -180,14 +189,44 @@ export function boostElevatedShellTintStrength(css, strengthPct) {
     (match, surface, hex, rr, rg, rb, alpha) => {
       if (!hex && parseFloat(alpha) === 0) return match;
       const [r, g, b] = hex
-        ? [
-            parseInt(hex.slice(0, 2), 16),
-            parseInt(hex.slice(2, 4), 16),
-            parseInt(hex.slice(4, 6), 16),
-          ]
+        ? parseHexRgb(hex)
         : [parseInt(rr, 10), parseInt(rg, 10), parseInt(rb, 10)];
-      if (!isElevatedNeutralDarkerSurface(r, g, b)) return match;
+      if (!isNeutralDarkerRange(r, g, b)) return match;
       return `st-mix(@@ACCENT@@, ${surface}, ${strengthPct}%)`;
     },
   );
+}
+
+function formatDecimalFactor(value) {
+  return Number(value.toFixed(2));
+}
+
+/**
+ * Boost @@TINT_STRENGTH@@ / @@TINT_STRENGTH_DARK@@ on elevated neutral Darker
+ * GTK surfaces (#171717+ sidebars/headerbars/popovers) to match window_bg_color.
+ */
+export function boostElevatedGtkTintStrength(
+  css,
+  midStrength,
+  elevatedStrength,
+) {
+  if (
+    !css ||
+    !Number.isFinite(midStrength) ||
+    !Number.isFinite(elevatedStrength)
+  ) {
+    return css;
+  }
+
+  const midFactor = formatDecimalFactor(midStrength);
+  const elevatedFactor = formatDecimalFactor(elevatedStrength);
+
+  return css.replace(ELEVATED_GTK_MIX_RE, (match, hex) => {
+    const [r, g, b] = parseHexRgb(hex);
+    if (!isNeutralDarkerRange(r, g, b, MID_ELEVATED_SURFACE_MIN)) {
+      return match;
+    }
+    const factor = r >= ELEVATED_SURFACE_MIN ? elevatedFactor : midFactor;
+    return `mix(#${hex}, @chromaleon_tint_color, ${factor})`;
+  });
 }
