@@ -32,6 +32,7 @@ import {
 import { writeFile } from "./fileUtils.js";
 import {
   applyDarkTintLevel,
+  boostElevatedGtkTintStrength,
   boostElevatedShellTintStrength,
   DARK_TINT_LEVEL_DARKER,
 } from "./darkTintUtils.js";
@@ -352,6 +353,13 @@ export async function updateGtkStylesheet(
     let rawCss = new TextDecoder().decode(contents);
     if (transformDark && darkTintLevel > 0) {
       rawCss = applyDarkTintLevel(rawCss, darkTintLevel);
+      if (darkTintLevel === DARK_TINT_LEVEL_DARKER) {
+        rawCss = boostElevatedGtkTintStrength(
+          rawCss,
+          getConvertedStrength(tintStrength, true, 0.13),
+          getConvertedStrength(tintStrength, true, 0.15),
+        );
+      }
     }
     return rawCss
       .replace(
