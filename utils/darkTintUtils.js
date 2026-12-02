@@ -80,6 +80,9 @@ function oklabToRgb(L, a, b) {
 // Perceptual lightness step preserving GNOME's relative surface contrast anchored at #222226 -> #111113.
 const OKLAB_DELTA_L =
   rgbToOklab(0x22, 0x22, 0x26)[0] - rgbToOklab(0x11, 0x11, 0x13)[0];
+const OKLAB_POPOVER_L = rgbToOklab(0x36, 0x36, 0x3a)[0];
+const OKLAB_POPOVER_DARKER_L = OKLAB_POPOVER_L - OKLAB_DELTA_L;
+const MIDTONE_COMPRESSION = 0.55;
 
 /**
  * Check whether an RGB color represents a dark neutral UI surface (excluding
@@ -100,7 +103,11 @@ export function transformDarkSurfaceRgb(r, g, b, level) {
       return [0x11, 0x11, 0x11];
     }
     const [L] = rgbToOklab(r, g, b);
-    return oklabToRgb(Math.max(0, L - OKLAB_DELTA_L), 0, 0);
+    const nextL =
+      L <= OKLAB_POPOVER_L
+        ? Math.max(0, L - OKLAB_DELTA_L)
+        : OKLAB_POPOVER_DARKER_L + (L - OKLAB_POPOVER_L) * MIDTONE_COMPRESSION;
+    return oklabToRgb(nextL, 0, 0);
   }
 
   if (level === DARK_TINT_LEVEL_DARKEST) {
