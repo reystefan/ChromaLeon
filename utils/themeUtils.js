@@ -30,7 +30,11 @@ import {
   loadTheme,
 } from "resource:///org/gnome/shell/ui/main.js";
 import { writeFile } from "./fileUtils.js";
-import { applyDarkTintLevel } from "./darkTintUtils.js";
+import {
+  applyDarkTintLevel,
+  boostElevatedShellTintStrength,
+  DARK_TINT_LEVEL_DARKER,
+} from "./darkTintUtils.js";
 
 const GTK_VERSIONS = ["gtk-3.0", "gtk-4.0"];
 const REGEX_MARKER =
@@ -252,6 +256,12 @@ export async function updateShellStylesheet(
 
       if (tinted && darkTintLevel > 0) {
         textDark = applyDarkTintLevel(textDark, darkTintLevel);
+        if (darkTintLevel === DARK_TINT_LEVEL_DARKER) {
+          textDark = boostElevatedShellTintStrength(
+            textDark,
+            getConvertedStrength(tintStrength, false, 15),
+          );
+        }
       }
 
       // Shell templates already use -st-accent-color for accent and @@ACCENT@@ only inside st-mix(...) for tinting.

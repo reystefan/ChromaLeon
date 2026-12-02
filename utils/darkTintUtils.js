@@ -26,6 +26,10 @@ export const DARK_TINT_LEVEL_DARKEST = 2;
 
 const SURFACE_TOKEN_RE =
   /#([0-9a-fA-F]{6})|rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)/g;
+const ELEVATED_SURFACE_MIN = 0x24;
+const ELEVATED_SURFACE_MAX = 0x60;
+const ELEVATED_SHELL_MIX_RE =
+  /st-mix\(@@ACCENT@@,\s*(#([0-9a-fA-F]{6})|rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)),\s*@@TINT_STRENGTH@@\)/g;
 
 function srgbToLinear(c) {
   const s = c / 255;
@@ -152,6 +156,38 @@ export function applyDarkTintLevel(css, level) {
       if (!isDarkNeutralSurface(r, g, b)) return match;
       const [nr, ng, nb] = transformDarkSurfaceRgb(r, g, b, level);
       return `rgba(${nr}, ${ng}, ${nb}, ${alpha})`;
+    },
+  );
+}
+
+function isElevatedNeutralDarkerSurface(r, g, b) {
+  return (
+    r === g && g === b && r >= ELEVATED_SURFACE_MIN && r <= ELEVATED_SURFACE_MAX
+  );
+}
+
+/**
+ * Boost @@TINT_STRENGTH@@ on elevated neutral Darker Shell surfaces (#242424 and
+ * lighter) so popups and their inner tiles retain rich color after neutralisation.
+ */
+export function boostElevatedShellTintStrength(css, strengthPct) {
+  if (!css || !Number.isFinite(strengthPct)) {
+    return css;
+  }
+
+  return css.replace(
+    ELEVATED_SHELL_MIX_RE,
+    (match, surface, hex, rr, rg, rb, alpha) => {
+      if (!hex && parseFloat(alpha) === 0) return match;
+      const [r, g, b] = hex
+        ? [
+            parseInt(hex.slice(0, 2), 16),
+            parseInt(hex.slice(2, 4), 16),
+            parseInt(hex.slice(4, 6), 16),
+          ]
+        : [parseInt(rr, 10), parseInt(rg, 10), parseInt(rb, 10)];
+      if (!isElevatedNeutralDarkerSurface(r, g, b)) return match;
+      return `st-mix(@@ACCENT@@, ${surface}, ${strengthPct}%)`;
     },
   );
 }
