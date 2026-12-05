@@ -36,6 +36,13 @@ import {
 } from "resource:///org/gnome/shell/ui/messageTray.js";
 import { getColorCache, writeColorCacheFile } from "./utils/cacheUtils.js";
 
+const WALLPAPER_EVENTS = new Set([
+  Gio.FileMonitorEvent.CHANGED,
+  Gio.FileMonitorEvent.CHANGES_DONE_HINT,
+  Gio.FileMonitorEvent.CREATED,
+  Gio.FileMonitorEvent.MOVED_IN,
+]);
+
 export default class ChromaLeon extends Extension {
   constructor(metadata) {
     super(metadata);
@@ -55,6 +62,10 @@ export default class ChromaLeon extends Extension {
     this._customStylesheet = null;
     this._lastErrorId = null;
     this._notifSource = null;
+    this._wallpaperMonitor = null;
+    this._fileDebounceId = null;
+    this._wallpaperMonitorId = null;
+    this._lastWallpaperUri = null;
   }
 
   enable() {
@@ -102,8 +113,6 @@ export default class ChromaLeon extends Extension {
       this._settings.set_string("last-error", "");
     });
 
-    this._applyInitialStyles();
-
     this._interfaceSettings = new Gio.Settings({
       schema_id: "org.gnome.desktop.interface",
     });
@@ -115,6 +124,8 @@ export default class ChromaLeon extends Extension {
     this._a11ySettings = new Gio.Settings({
       schema_id: "org.gnome.desktop.a11y.interface",
     });
+
+    this._applyInitialStyles();
 
     this._settings.connectObject(
       "changed::accent-color",
@@ -240,6 +251,10 @@ export default class ChromaLeon extends Extension {
         this._runOperation(async (cancellable) => {
           this._loadShellStylesheet(cancellable);
 
+          const currentUri = this._getWallpaperUri();
+          this._lastWallpaperUri = currentUri;
+          this._watchWallpaperFile(currentUri);
+
           await this._autoApplyWallpaperColor(null, cancellable);
         }),
       "changed::accent-color",
@@ -259,6 +274,7 @@ export default class ChromaLeon extends Extension {
 
       if (this._lastWallpaperUri === currentUri) return;
       this._lastWallpaperUri = currentUri;
+      this._watchWallpaperFile(currentUri);
 
       this._runOperation(async (cancellable) => {
         this._settings.set_boolean("custom-color", false);
@@ -275,6 +291,9 @@ export default class ChromaLeon extends Extension {
       handleWallpaperChange,
       this,
     );
+
+    this._lastWallpaperUri = this._getWallpaperUri();
+    this._watchWallpaperFile(this._lastWallpaperUri);
 
     this._configId = this._settings.connect("changed::create-shortcut", () => {
       this._updateDesktopFile();
@@ -305,6 +324,8 @@ export default class ChromaLeon extends Extension {
 
     clearRecolorTimeout();
 
+    this._clearWallpaperMonitor();
+
     this._settings?.disconnectObject(this);
     this._bgSettings?.disconnectObject(this);
     this._interfaceSettings?.disconnectObject(this);
@@ -318,11 +339,6 @@ export default class ChromaLeon extends Extension {
     if (this._lastErrorId) {
       this._settings?.disconnect(this._lastErrorId);
       this._lastErrorId = null;
-    }
-
-    if (this._notifSource) {
-      this._notifSource.destroy();
-      this._notifSource = null;
     }
 
     if (this._timeoutId) {
@@ -350,6 +366,9 @@ export default class ChromaLeon extends Extension {
       this._notifSource.destroy();
       this._notifSource = null;
     }
+
+    this._clearReloadTimeout("_fileDebounceId");
+    this._lastWallpaperUri = null;
 
     this._dirty = null;
 
@@ -475,6 +494,52 @@ export default class ChromaLeon extends Extension {
     return true;
   }
 
+  _watchWallpaperFile(uri) {
+    this._clearWallpaperMonitor();
+
+    if (!uri?.startsWith("file://")) return;
+
+    this._wallpaperMonitor = Gio.File.new_for_uri(uri).monitor_file(
+      Gio.FileMonitorFlags.NONE,
+      null,
+    );
+
+    this._wallpaperMonitorId = this._wallpaperMonitor.connect(
+      "changed",
+      (_m, _f, _o, event) => {
+        if (!WALLPAPER_EVENTS.has(event)) return;
+
+        this._clearReloadTimeout("_fileDebounceId");
+        this._fileDebounceId = GLib.timeout_add(
+          GLib.PRIORITY_DEFAULT,
+          250,
+          () => {
+            this._fileDebounceId = null;
+            this._watchWallpaperFile(uri);
+            this._runOperation(async (cancellable) => {
+              this._settings.set_boolean("custom-color", false);
+              this._settings.set_boolean("custom-tint-color", false);
+              await this._autoApplyWallpaperColor(null, cancellable, true);
+            });
+            return GLib.SOURCE_REMOVE;
+          },
+        );
+      },
+    );
+  }
+
+  _clearWallpaperMonitor() {
+    if (this._wallpaperMonitor && this._wallpaperMonitorId) {
+      this._wallpaperMonitor.disconnect(this._wallpaperMonitorId);
+    }
+    this._wallpaperMonitorId = null;
+
+    if (this._wallpaperMonitor) {
+      this._wallpaperMonitor.cancel();
+      this._wallpaperMonitor = null;
+    }
+  }
+
   async _applyWallpaperColorsInternal(
     color = null,
     cancellable = null,
@@ -482,10 +547,12 @@ export default class ChromaLeon extends Extension {
       applyAccent = true,
       applyTint = true,
       ignorePersistent = false,
+      forceRecalculate = false,
     } = {},
   ) {
     throwIfCancelled(cancellable);
 
+    const skipPersistent = ignorePersistent || forceRecalculate;
     const gnomeColors = this._settings.get_boolean("gnome-colors");
     const autoDominantTint = this._settings.get_boolean("auto-dominant-tint");
     const persistentChoices = this._settings.get_boolean("persistent-choices");
@@ -511,7 +578,7 @@ export default class ChromaLeon extends Extension {
       const colorCache = await getColorCache(cancellable);
       cached = colorCache[uri] ?? null;
 
-      if (ignorePersistent && uri && cached) {
+      if (skipPersistent && uri && cached) {
         const clearPayload = {};
         if (cached.persistentTintColor) {
           clearPayload.persistentTintColor = null;
@@ -534,14 +601,14 @@ export default class ChromaLeon extends Extension {
 
       const needAccentAuto =
         shouldUpdateAccent &&
-        (ignorePersistent ||
+        (skipPersistent ||
           !(
             persistentChoices &&
             (cached?.persistentAccentColor || cached?.persistentColor)
           ));
       const needTintAuto =
         shouldUpdateTint &&
-        (ignorePersistent ||
+        (skipPersistent ||
           !(persistentChoices && cached?.persistentTintColor));
 
       vibrant = cached?.vibrant ?? null;
@@ -557,22 +624,30 @@ export default class ChromaLeon extends Extension {
       const missingDominant =
         (!dominant || isPairedStale) && autoDominantTint && needTintAuto;
 
-      if (missingVibrant || missingPairedAccent || missingDominant) {
+      if (
+        forceRecalculate ||
+        missingVibrant ||
+        missingPairedAccent ||
+        missingDominant
+      ) {
         const extracted = await ColorUtils.calculateWallpaperColors(uri);
         if (extracted) {
           vibrant = extracted.vibrant;
           dominant = extracted.dominant;
           pairedAccent = extracted.pairedAccent;
-          await writeColorCacheFile(
-            uri,
-            {
-              vibrant,
-              dominant,
-              pairedAccent,
-              pairedVersion: ColorUtils.PAIRED_COLOR_VERSION,
-            },
-            cancellable,
-          );
+          const cachePayload = {
+            vibrant,
+            dominant,
+            pairedAccent,
+            pairedVersion: ColorUtils.PAIRED_COLOR_VERSION,
+          };
+          if (forceRecalculate) {
+            cachePayload.persistentColor = null;
+            cachePayload.persistentAccentColor = null;
+            cachePayload.persistentTintColor = null;
+            cachePayload.all_colors = null;
+          }
+          await writeColorCacheFile(uri, cachePayload, cancellable);
         }
       }
     }
@@ -586,7 +661,7 @@ export default class ChromaLeon extends Extension {
         : vibrant;
       const nextAccent =
         color ??
-        (!ignorePersistent && persistentChoices
+        (!skipPersistent && persistentChoices
           ? (cached?.persistentAccentColor ?? cached?.persistentColor)
           : null) ??
         autoAccent;
@@ -598,7 +673,7 @@ export default class ChromaLeon extends Extension {
       const autoTint = autoDominantTint ? (dominant ?? vibrant) : vibrant;
       const nextTint =
         color ??
-        (!ignorePersistent && persistentChoices
+        (!skipPersistent && persistentChoices
           ? cached?.persistentTintColor
           : null) ??
         autoTint;
@@ -608,11 +683,17 @@ export default class ChromaLeon extends Extension {
     return { accentChanged, tintChanged };
   }
 
-  async _autoApplyWallpaperColor(color = null, cancellable = null) {
+  async _autoApplyWallpaperColor(
+    color = null,
+    cancellable = null,
+    forceRecalculate = false,
+  ) {
     throwIfCancelled(cancellable);
 
     const { accentChanged, tintChanged } =
-      await this._applyWallpaperColorsInternal(color, cancellable);
+      await this._applyWallpaperColorsInternal(color, cancellable, {
+        forceRecalculate,
+      });
 
     throwIfCancelled(cancellable);
 
@@ -707,9 +788,6 @@ export default class ChromaLeon extends Extension {
     const tintPanel = this._settings.get_boolean("tint-panel");
     const tintStrength = this._settings.get_int("tinting-strength");
     const fullLight = this._settings.get_boolean("full-light");
-    const preferLight = this._settings.get_boolean("prefer-light");
-
-    this._updateColorScheme(preferLight);
 
     await ThemeUtils.updateShellStylesheet(
       this.path,
@@ -743,6 +821,7 @@ export default class ChromaLeon extends Extension {
     );
 
     const isLight = this._shouldUseLightShell();
+    this._updateColorScheme(isLight);
     const activeFilePath = isLight ? lightFile.get_path() : darkFile.get_path();
 
     if (
@@ -806,9 +885,9 @@ export default class ChromaLeon extends Extension {
   }
 
   _shouldUseLightShell() {
-    const preferLight = this._settings.get_boolean("prefer-light");
+    const preferLight = this._settings?.get_boolean("prefer-light") ?? false;
     const systemColorScheme =
-      this._interfaceSettings.get_string("color-scheme");
+      this._interfaceSettings?.get_string("color-scheme") ?? "default";
 
     if (preferLight) {
       return systemColorScheme !== "prefer-dark";
