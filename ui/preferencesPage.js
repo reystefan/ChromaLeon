@@ -27,6 +27,12 @@ import Gtk from "gi://Gtk";
 import GObject from "gi://GObject";
 import Pango from "gi://Pango";
 import { _ } from "../chromaleon.js";
+import {
+  DARK_TINT_DEFAULT,
+  DARK_TINT_DARKER,
+  DARK_TINT_DARKEST,
+  DARK_TINT_MAX,
+} from "../utils/darkTintUtils.js";
 
 export class PreferencesPage extends Adw.PreferencesPage {
   static {
@@ -279,18 +285,144 @@ export class PreferencesPage extends Adw.PreferencesPage {
     });
     tintGnomeGroup.add(TintingStrengthRow);
 
-    const darkTintLevelStringList = Gtk.StringList.new([
-      _("Default"),
-      _("Darker"),
-      _("Darkest"),
-    ]);
-
-    const darkTintLevelRow = new Adw.ComboRow({
-      title: _("Dark Tint Level"),
-      subtitle: _("Determines how dark tinted surfaces appear in dark mode."),
-      model: darkTintLevelStringList,
+    const darkTintIntensityRow = new Adw.PreferencesRow({
+      activatable: false,
     });
-    tintGnomeGroup.add(darkTintLevelRow);
+    const darkTintBox = new Gtk.Box({
+      orientation: Gtk.Orientation.VERTICAL,
+      spacing: 6,
+      margin_top: 12,
+      margin_bottom: 10,
+      margin_start: 12,
+      margin_end: 12,
+    });
+    const darkTintHeader = new Gtk.Box({
+      orientation: Gtk.Orientation.HORIZONTAL,
+      spacing: 12,
+    });
+    const darkTintTextBox = new Gtk.Box({
+      orientation: Gtk.Orientation.VERTICAL,
+      spacing: 2,
+      hexpand: true,
+    });
+    darkTintTextBox.append(
+      new Gtk.Label({
+        label: _("Dark Tint Intensity"),
+        xalign: 0,
+        css_classes: ["title"],
+      }),
+    );
+    darkTintTextBox.append(
+      new Gtk.Label({
+        label: _("Adjust how dark tinted surfaces appear in dark mode."),
+        xalign: 0,
+        wrap: true,
+        css_classes: ["subtitle", "dim-label"],
+      }),
+    );
+
+    const formatIntensityLabel = (val) => {
+      switch (val) {
+        case DARK_TINT_DEFAULT:
+          return `${val}% · ${_("Default")}`;
+        case DARK_TINT_DARKER:
+          return `${val}% · ${_("Darker")}`;
+        case DARK_TINT_DARKEST:
+          return `${val}% · ${_("Darkest")}`;
+        default:
+          return `${val}%`;
+      }
+    };
+
+    const initialIntensity = this._settings.get_int("dark-tint-intensity");
+    const darkTintValueLabel = new Gtk.Label({
+      label: formatIntensityLabel(initialIntensity),
+      valign: Gtk.Align.CENTER,
+      css_classes: ["dim-label", "numeric"],
+    });
+
+    darkTintHeader.append(darkTintTextBox);
+    darkTintHeader.append(darkTintValueLabel);
+    darkTintBox.append(darkTintHeader);
+
+    const darkTintScale = new Gtk.Scale({
+      orientation: Gtk.Orientation.HORIZONTAL,
+      adjustment: new Gtk.Adjustment({
+        lower: DARK_TINT_DEFAULT,
+        upper: DARK_TINT_MAX,
+        step_increment: 5,
+        page_increment: 10,
+        value: initialIntensity,
+      }),
+      draw_value: false,
+      hexpand: true,
+      round_digits: 0,
+    });
+    darkTintScale.add_mark(
+      DARK_TINT_DEFAULT,
+      Gtk.PositionType.BOTTOM,
+      _("Default"),
+    );
+    darkTintScale.add_mark(
+      DARK_TINT_DARKER,
+      Gtk.PositionType.BOTTOM,
+      _("Darker"),
+    );
+    darkTintScale.add_mark(
+      DARK_TINT_DARKEST,
+      Gtk.PositionType.BOTTOM,
+      _("Darkest"),
+    );
+    darkTintScale.add_mark(DARK_TINT_MAX, Gtk.PositionType.BOTTOM, null);
+    darkTintBox.append(darkTintScale);
+    darkTintIntensityRow.set_child(darkTintBox);
+    tintGnomeGroup.add(darkTintIntensityRow);
+
+    let darkTintDebounceId = null;
+    let syncingDarkTintScale = false;
+
+    darkTintScale.connect("value-changed", () => {
+      const snapped = Math.round(darkTintScale.get_value() / 5) * 5;
+      darkTintValueLabel.set_label(formatIntensityLabel(snapped));
+      if (syncingDarkTintScale) return;
+
+      if (darkTintDebounceId) {
+        GLib.Source.remove(darkTintDebounceId);
+        darkTintDebounceId = null;
+      }
+
+      darkTintDebounceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
+        darkTintDebounceId = null;
+        if (darkTintScale.get_value() !== snapped) {
+          syncingDarkTintScale = true;
+          darkTintScale.set_value(snapped);
+          syncingDarkTintScale = false;
+        }
+        if (this._settings.get_int("dark-tint-intensity") !== snapped) {
+          this._settings.set_int("dark-tint-intensity", snapped);
+        }
+        return GLib.SOURCE_REMOVE;
+      });
+    });
+
+    const darkTintSettingId = this._settings.connect(
+      "changed::dark-tint-intensity",
+      () => {
+        const next = this._settings.get_int("dark-tint-intensity");
+        syncingDarkTintScale = true;
+        darkTintScale.set_value(next);
+        syncingDarkTintScale = false;
+        darkTintValueLabel.set_label(formatIntensityLabel(next));
+      },
+    );
+
+    darkTintIntensityRow.connect("destroy", () => {
+      if (darkTintDebounceId) {
+        GLib.Source.remove(darkTintDebounceId);
+        darkTintDebounceId = null;
+      }
+      this._settings.disconnect(darkTintSettingId);
+    });
 
     const autoDominantTintRow = new Adw.SwitchRow({
       title: _("Automatic Dominant Tint"),
@@ -338,13 +470,6 @@ export class PreferencesPage extends Adw.PreferencesPage {
     this._settings.bind(
       "tinting-strength",
       TintingStrengthRow,
-      "selected",
-      Gio.SettingsBindFlags.DEFAULT,
-    );
-
-    this._settings.bind(
-      "dark-tint-level",
-      darkTintLevelRow,
       "selected",
       Gio.SettingsBindFlags.DEFAULT,
     );

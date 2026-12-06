@@ -77,7 +77,14 @@
       <default>0</default>
       <summary>Dark Tint Level</summary>
       <description
-            >Determines how dark tinted surfaces appear in dark mode (0 = Default, 1 = Darker, 2 = Darkest).</description>
+            >Legacy discrete dark tint level setting migrated to dark-tint-intensity.</description>
+    </key>
+    <key name="dark-tint-intensity" type="i">
+      <range min="0" max="100" />
+      <default>0</default>
+      <summary>Dark Tint Intensity</summary>
+      <description
+            >Determines how dark tinted surfaces appear in dark mode (0 = Default, 40 = Darker, 75 = Darkest, up to 100).</description>
     </key>
     <key name="custom-color" type="b">
       <default>false</default>

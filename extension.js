@@ -35,6 +35,10 @@ import {
   Notification,
 } from "resource:///org/gnome/shell/ui/messageTray.js";
 import { getColorCache, writeColorCacheFile } from "./utils/cacheUtils.js";
+import {
+  DARK_TINT_DARKER,
+  DARK_TINT_DARKEST,
+} from "./utils/darkTintUtils.js";
 
 const WALLPAPER_EVENTS = new Set([
   Gio.FileMonitorEvent.CHANGED,
@@ -70,12 +74,18 @@ export default class ChromaLeon extends Extension {
 
   enable() {
     this._settings = this.getSettings();
-    if (
-      this._settings.get_boolean("darker") &&
-      this._settings.get_int("dark-tint-level") === 0
-    ) {
-      this._settings.set_int("dark-tint-level", 2);
-      this._settings.set_boolean("darker", false);
+    if (this._settings.get_int("dark-tint-intensity") === 0) {
+      const legacyLevel = this._settings.get_int("dark-tint-level");
+      if (legacyLevel === 1) {
+        this._settings.set_int("dark-tint-intensity", DARK_TINT_DARKER);
+        this._settings.set_int("dark-tint-level", 0);
+      } else if (legacyLevel === 2) {
+        this._settings.set_int("dark-tint-intensity", DARK_TINT_DARKEST);
+        this._settings.set_int("dark-tint-level", 0);
+      } else if (this._settings.get_boolean("darker")) {
+        this._settings.set_int("dark-tint-intensity", DARK_TINT_DARKEST);
+        this._settings.set_boolean("darker", false);
+      }
     }
     this._savedColorScheme = sessionMode.colorScheme;
 
@@ -221,7 +231,7 @@ export default class ChromaLeon extends Extension {
       () => this._markDirty("apps"),
       "changed::tinting-strength",
       () => this._markDirty("shell", "apps", "reload"),
-      "changed::dark-tint-level",
+      "changed::dark-tint-intensity",
       () => this._markDirty("shell", "apps", "reload"),
       "changed::prefer-light",
       () => this._markDirty("shell"),
@@ -783,7 +793,7 @@ export default class ChromaLeon extends Extension {
         this._settings.get_string("accent-color"))
       : this._settings.get_string("accent-color");
     const tintColor = this._settings.get_string("tint-color") || accentColor;
-    const darkTintLevel = this._settings.get_int("dark-tint-level");
+    const darkTintIntensity = this._settings.get_int("dark-tint-intensity");
     const tintShell = this._settings.get_boolean("tint-shell");
     const tintPanel = this._settings.get_boolean("tint-panel");
     const tintStrength = this._settings.get_int("tinting-strength");
@@ -794,7 +804,7 @@ export default class ChromaLeon extends Extension {
       accentColor,
       tintColor,
       tintShell,
-      darkTintLevel,
+      darkTintIntensity,
       gnomeColors,
       tintPanel,
       tintStrength,
@@ -864,7 +874,7 @@ export default class ChromaLeon extends Extension {
       : this._settings.get_string("accent-color");
     const tintColor = this._settings.get_string("tint-color") || accentColor;
     const gtk3 = this._settings.get_boolean("tint-gtk3");
-    const darkTintLevel = this._settings.get_int("dark-tint-level");
+    const darkTintIntensity = this._settings.get_int("dark-tint-intensity");
     const isDark =
       this._interfaceSettings.get_string("color-scheme") === "prefer-dark";
     const tintApps = this._settings.get_boolean("tint-apps");
@@ -877,7 +887,7 @@ export default class ChromaLeon extends Extension {
       tintApps,
       isDark,
       gtk3,
-      darkTintLevel,
+      darkTintIntensity,
       gnomeColors,
       tintStrength,
       cancellable,

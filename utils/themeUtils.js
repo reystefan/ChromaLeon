@@ -31,10 +31,10 @@ import {
 } from "resource:///org/gnome/shell/ui/main.js";
 import { writeFile } from "./fileUtils.js";
 import {
-  applyDarkTintLevel,
+  applyDarkTintIntensity,
   boostElevatedGtkTintStrength,
   boostElevatedShellTintStrength,
-  DARK_TINT_LEVEL_DARKER,
+  getDarkPanelColors,
 } from "./darkTintUtils.js";
 
 const GTK_VERSIONS = ["gtk-3.0", "gtk-4.0"];
@@ -146,7 +146,7 @@ export async function updateShellStylesheet(
   accentColor,
   tintColor,
   tinted,
-  darkTintLevel,
+  darkTintIntensity,
   gnomeColors,
   tintPanel,
   tintStrength,
@@ -177,12 +177,7 @@ export async function updateShellStylesheet(
       "rgba(34, 34, 38, 0.1)",
       5,
     );
-    const [panelBg, panelShadow] =
-      darkTintLevel === 1
-        ? ["#0a0a0a", "rgba(28, 28, 28, 0.65)"]
-        : darkTintLevel === 2
-          ? ["#0f0f10", "rgba(34, 34, 38, 0.65)"]
-          : ["#1b1b1d", "rgba(46, 46, 50, 0.55)"];
+    const [panelBg, panelShadow] = getDarkPanelColors(darkTintIntensity);
     cssPanelDark = panelStyle(
       panelBg,
       `${getConvertedStrength(tintStrength, false)}%`,
@@ -255,14 +250,13 @@ export async function updateShellStylesheet(
       let textDark = new TextDecoder().decode(contentsDark);
       let textCustom = new TextDecoder().decode(contentsCustom);
 
-      if (tinted && darkTintLevel > 0) {
-        textDark = applyDarkTintLevel(textDark, darkTintLevel);
-        if (darkTintLevel === DARK_TINT_LEVEL_DARKER) {
-          textDark = boostElevatedShellTintStrength(
-            textDark,
-            getConvertedStrength(tintStrength, false, 15),
-          );
-        }
+      if (tinted && darkTintIntensity > 0) {
+        textDark = boostElevatedShellTintStrength(
+          textDark,
+          getConvertedStrength(tintStrength, false),
+          darkTintIntensity,
+        );
+        textDark = applyDarkTintIntensity(textDark, darkTintIntensity);
       }
 
       // Shell templates already use -st-accent-color for accent and @@ACCENT@@ only inside st-mix(...) for tinting.
@@ -326,7 +320,7 @@ export async function updateGtkStylesheet(
   tinted,
   isDark,
   tintGTK3,
-  darkTintLevel,
+  darkTintIntensity,
   gnomeColors,
   tintStrength,
   cancellable,
@@ -351,15 +345,14 @@ export async function updateGtkStylesheet(
   const renderGtkTemplate = async (templateFile, transformDark) => {
     const [contents] = await templateFile.load_contents_async(cancellable);
     let rawCss = new TextDecoder().decode(contents);
-    if (transformDark && darkTintLevel > 0) {
-      rawCss = applyDarkTintLevel(rawCss, darkTintLevel);
-      if (darkTintLevel === DARK_TINT_LEVEL_DARKER) {
-        rawCss = boostElevatedGtkTintStrength(
-          rawCss,
-          getConvertedStrength(tintStrength, true, 0.13),
-          getConvertedStrength(tintStrength, true, 0.15),
-        );
-      }
+    if (transformDark && darkTintIntensity > 0) {
+      rawCss = boostElevatedGtkTintStrength(
+        rawCss,
+        getConvertedStrength(tintStrength, true, 0.1),
+        getConvertedStrength(tintStrength, true, 0.12),
+        darkTintIntensity,
+      );
+      rawCss = applyDarkTintIntensity(rawCss, darkTintIntensity);
     }
     return rawCss
       .replace(
