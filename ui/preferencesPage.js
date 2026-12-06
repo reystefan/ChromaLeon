@@ -329,6 +329,8 @@ export class PreferencesPage extends Adw.PreferencesPage {
           return `${val}% · ${_("Darker")}`;
         case DARK_TINT_DARKEST:
           return `${val}% · ${_("Darkest")}`;
+        case DARK_TINT_MAX:
+          return `${val}% · ${_("OLED")}`;
         default:
           return `${val}%`;
       }
@@ -358,6 +360,7 @@ export class PreferencesPage extends Adw.PreferencesPage {
       hexpand: true,
       round_digits: 0,
     });
+    darkTintScale.add_css_class("dark-tint-scale");
     darkTintScale.add_mark(
       DARK_TINT_DEFAULT,
       Gtk.PositionType.BOTTOM,
@@ -373,7 +376,7 @@ export class PreferencesPage extends Adw.PreferencesPage {
       Gtk.PositionType.BOTTOM,
       _("Darkest"),
     );
-    darkTintScale.add_mark(DARK_TINT_MAX, Gtk.PositionType.BOTTOM, null);
+    darkTintScale.add_mark(DARK_TINT_MAX, Gtk.PositionType.BOTTOM, _("OLED"));
     darkTintBox.append(darkTintScale);
     darkTintIntensityRow.set_child(darkTintBox);
     tintGnomeGroup.add(darkTintIntensityRow);
