@@ -391,6 +391,7 @@ export class WallpaperPage extends Adw.PreferencesPage {
       "changed::persistent-choices",
       () => {
         this._runOperation(async (cancellable) => {
+          await this._syncPersistentCache(cancellable);
           await this._updateWallpaperUI(cancellable);
         });
       },
@@ -1039,6 +1040,62 @@ export class WallpaperPage extends Adw.PreferencesPage {
     }
   }
 
+  _getCurrentWallpaperUri() {
+    const colorScheme = this._interfaceSettings.get_string("color-scheme");
+    let uri =
+      colorScheme === "prefer-dark"
+        ? this._bgSettings.get_string("picture-uri-dark")
+        : this._bgSettings.get_string("picture-uri");
+
+    if (uri && !uri.startsWith("file://") && uri.startsWith("/")) {
+      uri = Gio.File.new_for_path(uri).get_uri();
+    }
+    return uri;
+  }
+
+  async _syncPersistentCache(cancellable = null) {
+    const uri = this._getCurrentWallpaperUri();
+    if (!uri) return;
+
+    const colorCache = await getColorCache(cancellable);
+    const cached = colorCache[uri] ?? null;
+    const isPersistentChoice =
+      this._settings.get_boolean("persistent-choices");
+    const payload = {};
+
+    if (isPersistentChoice) {
+      if (
+        !this._isGnomeColorsTarget("accent") &&
+        this._settings.get_boolean("custom-color")
+      ) {
+        const accent = this._getActiveColor("accent");
+        if (accent && cached?.persistentAccentColor !== accent) {
+          payload.persistentAccentColor = accent;
+        }
+      }
+      if (this._settings.get_boolean("custom-tint-color")) {
+        const tint = this._getActiveColor("tint");
+        if (tint && cached?.persistentTintColor !== tint) {
+          payload.persistentTintColor = tint;
+        }
+      }
+    } else {
+      if (cached?.persistentAccentColor) {
+        payload.persistentAccentColor = null;
+      }
+      if (cached?.persistentColor) {
+        payload.persistentColor = null;
+      }
+      if (cached?.persistentTintColor) {
+        payload.persistentTintColor = null;
+      }
+    }
+
+    if (Object.keys(payload).length > 0) {
+      await writeColorCacheFile(uri, payload, cancellable);
+    }
+  }
+
   async _updateWallpaperUI(cancellable = null) {
     if (!this._previewContainer) return;
     throwIfCancelled(cancellable);
@@ -1172,7 +1229,6 @@ export class WallpaperPage extends Adw.PreferencesPage {
       return;
     }
 
-    const wallpaperChanged = this._lastWallpaperUri !== uri;
     this._lastWallpaperUri = uri;
     this._displayedColors = colors;
 
@@ -1186,29 +1242,6 @@ export class WallpaperPage extends Adw.PreferencesPage {
     let currentColor = this._getActiveColor();
 
     if (!isGnomeColor) {
-      const isPersistentChoice =
-        this._settings.get_boolean("persistent-choices");
-
-      if (!wallpaperChanged) {
-        if (isPersistentChoice && uri && currentColor) {
-          if (cached?.[cfg.cacheKey] !== currentColor) {
-            await writeColorCacheFile(
-              uri,
-              { [cfg.cacheKey]: currentColor },
-              cancellable,
-            );
-            if (cached) cached[cfg.cacheKey] = currentColor;
-          }
-        } else if (!isPersistentChoice && cached?.[cfg.cacheKey] && uri) {
-          await writeColorCacheFile(
-            uri,
-            { [cfg.cacheKey]: null },
-            cancellable,
-          );
-          if (cached) cached[cfg.cacheKey] = null;
-        }
-      }
-
       const currentLower = currentColor ? currentColor.toLowerCase() : "";
       this._manualColor = !colors.some((c) => c.toLowerCase() === currentLower);
     } else {

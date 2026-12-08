@@ -872,7 +872,7 @@ export default class ChromaLeon extends Extension {
       ? (this._interfaceSettings?.get_string("accent-color") ||
         this._settings.get_string("accent-color"))
       : this._settings.get_string("accent-color");
-    const tintColor = this._settings.get_string("tint-color") || accentColor;
+    const tintColor = this._settings.get_string("tint-color");
     const gtk3 = this._settings.get_boolean("tint-gtk3");
     const darkTintIntensity = this._settings.get_int("dark-tint-intensity");
     const isDark =

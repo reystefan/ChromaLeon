@@ -327,8 +327,11 @@ export async function updateGtkStylesheet(
 ) {
   throwIfCancelled(cancellable);
 
+  const hasExplicitTint = Boolean(tintColor?.trim());
   const accentHex = resolveColorHex(accentColor);
-  const tintHex = resolveColorHex(tintColor);
+  const tintHex = hasExplicitTint ? resolveColorHex(tintColor) : accentHex;
+  const gtk4TintValue =
+    gnomeColors && !hasExplicitTint ? "@accent_bg_color" : tintHex;
   const configDir = GLib.get_user_config_dir();
   const cssBlock = `${START_MARKER}\n@import url("custom-accent.css");\n${END_MARKER}`;
 
@@ -386,7 +389,7 @@ export async function updateGtkStylesheet(
     let tintBlock = "";
     if (tinted) {
       const css = await renderGtkTemplate(tintedGtk4Style, true);
-      tintBlock = `@define-color chromaleon_tint_color ${tintHex};\n\n${css}`;
+      tintBlock = `@define-color chromaleon_tint_color ${gtk4TintValue};\n\n${css}`;
     }
 
     const accentContent = [accentBlock, tintBlock].filter(Boolean).join("\n");
