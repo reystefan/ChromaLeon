@@ -250,7 +250,7 @@ export async function updateShellStylesheet(
       let textDark = new TextDecoder().decode(contentsDark);
       let textCustom = new TextDecoder().decode(contentsCustom);
 
-      if (tinted && darkTintIntensity > 0) {
+      if (tinted) {
         textDark = boostElevatedShellTintStrength(
           textDark,
           getConvertedStrength(tintStrength, false),
@@ -345,7 +345,7 @@ export async function updateGtkStylesheet(
   const renderGtkTemplate = async (templateFile, transformDark) => {
     const [contents] = await templateFile.load_contents_async(cancellable);
     let rawCss = new TextDecoder().decode(contents);
-    if (transformDark && darkTintIntensity > 0) {
+    if (transformDark) {
       rawCss = boostElevatedGtkTintStrength(
         rawCss,
         getConvertedStrength(tintStrength, true, 0.1),

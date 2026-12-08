@@ -214,20 +214,21 @@ function maxAnchorL(L) {
 }
 
 /**
- * Transform a dark neutral surface RGB color smoothly across intensity 0..100.
+ * Transform a dark neutral surface RGB color smoothly across intensity 0..100,
+ * neutralizing Adwaita's cool undertone across all intensity levels.
  */
 export function transformDarkSurfaceRgb(r, g, b, intensity) {
   const t = clampDarkTintIntensity(intensity);
+  const [L] = rgbToOklab(r, g, b);
   if (t <= DARK_TINT_DEFAULT) {
-    return [r, g, b];
+    return oklabToRgb(L, 0, 0);
   }
 
-  const [L, a, b_] = rgbToOklab(r, g, b);
   const darkerL = darkerAnchorL(r, g, b, L);
 
   if (t <= DARK_TINT_DARKER) {
     const u = t / DARK_TINT_DARKER;
-    return oklabToRgb(L + u * (darkerL - L), a * (1 - u), b_ * (1 - u));
+    return oklabToRgb(L + u * (darkerL - L), 0, 0);
   }
 
   const darkestL = darkestAnchorL(L);
@@ -246,9 +247,6 @@ export function transformDarkSurfaceRgb(r, g, b, intensity) {
  */
 export function getDarkPanelColors(intensity) {
   const t = clampDarkTintIntensity(intensity);
-  if (t <= DARK_TINT_DEFAULT) {
-    return ["#1b1b1d", "rgba(46, 46, 50, 0.55)"];
-  }
 
   const [br, bg, bb] =
     t === DARK_TINT_DARKER
@@ -269,7 +267,7 @@ export function getDarkPanelColors(intensity) {
  */
 export function applyDarkTintIntensity(css, intensity) {
   const t = clampDarkTintIntensity(intensity);
-  if (!css || t <= DARK_TINT_DEFAULT) {
+  if (!css) {
     return css;
   }
 
