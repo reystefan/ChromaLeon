@@ -42,6 +42,28 @@ const REGEX_MARKER =
   /\/\* CustomAccentExtension Start \*\/[\s\S]*?\/\* CustomAccentExtension End \*\/\n?/g;
 const START_MARKER = "/* CustomAccentExtension Start */";
 const END_MARKER = "/* CustomAccentExtension End */";
+const QUICK_TOGGLE_MENU_ITEM_HOVER_DARK = `
+.quick-toggle-menu .popup-menu-item:hover,
+.quick-toggle-menu .popup-menu-item:selected,
+.quick-toggle-menu .popup-menu-item:checked {
+  background-color: rgba(255, 255, 255, 0.10);
+}
+.quick-toggle-menu .popup-menu-item:active,
+.quick-toggle-menu .popup-menu-item:active:hover {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+`;
+const QUICK_TOGGLE_MENU_ITEM_HOVER_LIGHT = `
+.quick-toggle-menu .popup-menu-item:hover,
+.quick-toggle-menu .popup-menu-item:selected,
+.quick-toggle-menu .popup-menu-item:checked {
+  background-color: rgba(0, 0, 0, 0.08);
+}
+.quick-toggle-menu .popup-menu-item:active,
+.quick-toggle-menu .popup-menu-item:active:hover {
+  background-color: rgba(0, 0, 0, 0.14);
+}
+`;
 export const GNOME_ACCENTS_HEX = {
   blue: "#3584e4",
   teal: "#2190a4",
@@ -260,23 +282,25 @@ export async function updateShellStylesheet(
       }
 
       // Shell templates already use -st-accent-color for accent and @@ACCENT@@ only inside st-mix(...) for tinting.
-      let cssLight = textLight
-        .replace(/@@ACCENT@@/g, tintValue)
-        .replace(/-st-accent-color/g, accentValue)
-        .replace(/@@PANEL@@/g, cssPanel)
-        .replace(
-          /@@TINT_STRENGTH@@/g,
-          `${getConvertedStrength(tintStrength, false, 12)}%`,
-        );
+      let cssLight =
+        textLight
+          .replace(/@@ACCENT@@/g, tintValue)
+          .replace(/-st-accent-color/g, accentValue)
+          .replace(/@@PANEL@@/g, cssPanel)
+          .replace(
+            /@@TINT_STRENGTH@@/g,
+            `${getConvertedStrength(tintStrength, false, 12)}%`,
+          ) + QUICK_TOGGLE_MENU_ITEM_HOVER_LIGHT;
 
-      let cssDark = textDark
-        .replace(/@@ACCENT@@/g, tintValue)
-        .replace(/-st-accent-color/g, accentValue)
-        .replace(/@@PANEL@@/g, cssPanelDark)
-        .replace(
-          /@@TINT_STRENGTH@@/g,
-          `${getConvertedStrength(tintStrength, false)}%`,
-        );
+      let cssDark =
+        textDark
+          .replace(/@@ACCENT@@/g, tintValue)
+          .replace(/-st-accent-color/g, accentValue)
+          .replace(/@@PANEL@@/g, cssPanelDark)
+          .replace(
+            /@@TINT_STRENGTH@@/g,
+            `${getConvertedStrength(tintStrength, false)}%`,
+          ) + QUICK_TOGGLE_MENU_ITEM_HOVER_DARK;
 
       let customStylesheet = textCustom
         .replace(/@@TINT@@/g, tintValue)
