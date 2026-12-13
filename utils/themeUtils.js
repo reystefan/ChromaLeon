@@ -42,6 +42,7 @@ const REGEX_MARKER =
   /\/\* CustomAccentExtension Start \*\/[\s\S]*?\/\* CustomAccentExtension End \*\/\n?/g;
 const START_MARKER = "/* CustomAccentExtension Start */";
 const END_MARKER = "/* CustomAccentExtension End */";
+// GNOME Shell omits .quick-toggle-menu .popup-menu-item hover/active rules, causing low contrast over submenu cards.
 const QUICK_TOGGLE_MENU_ITEM_HOVER_DARK = `
 .quick-toggle-menu .popup-menu-item:hover,
 .quick-toggle-menu .popup-menu-item:selected,
@@ -57,11 +58,11 @@ const QUICK_TOGGLE_MENU_ITEM_HOVER_LIGHT = `
 .quick-toggle-menu .popup-menu-item:hover,
 .quick-toggle-menu .popup-menu-item:selected,
 .quick-toggle-menu .popup-menu-item:checked {
-  background-color: rgba(0, 0, 0, 0.08);
+  background-color: rgba(0, 0, 0, 0.10);
 }
 .quick-toggle-menu .popup-menu-item:active,
 .quick-toggle-menu .popup-menu-item:active:hover {
-  background-color: rgba(0, 0, 0, 0.14);
+  background-color: rgba(0, 0, 0, 0.16);
 }
 `;
 export const GNOME_ACCENTS_HEX = {
